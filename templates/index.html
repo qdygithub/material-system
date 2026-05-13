@@ -1,0 +1,820 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>物料管理系统</title>
+<link rel="stylesheet" href="/static/css/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cropperjs/dist/cropper.min.css">
+</head>
+<body>
+
+<!-- 登录页 -->
+<div id="loginPage" class="login-page" style="display:none;">
+  <div class="login-card">
+    <div class="login-logo" id="loginLogoWrap"></div>
+    <h2>物料管理系统</h2>
+    <div class="form-group">
+      <input id="loginUser" class="form-control" placeholder="用户名" value="admin">
+    </div>
+    <div class="form-group">
+      <input id="loginPass" class="form-control" type="password" placeholder="密码" value="admin123">
+    </div>
+    <button class="btn btn-primary" onclick="doLogin()">登录</button>
+  </div>
+</div>
+
+<!-- 主界面 -->
+<div id="appLayout" class="layout" style="display:none;">
+  <div class="sidebar">
+    <div class="logo" id="sidebarLogo">
+      <span id="logoImgWrap"></span>
+      <span id="logoText">📦 物料管理</span>
+    </div>
+    <nav>
+      <a href="#" class="active" data-page="home" onclick="switchPage('home',this)">🏠 首页</a>
+      <a href="#" data-page="materials" onclick="switchPage('materials',this)">📋 物料信息</a>
+      <a href="#" data-page="logs" onclick="switchPage('logs',this)">📝 操作日志</a>
+      <a href="#" data-page="users" onclick="switchPage('users',this)" id="usersNav" style="display:none;">👥 用户管理</a>
+      <a href="#" data-page="about" onclick="switchPage('about',this)">ℹ️ 关于</a>
+      <a href="#" data-page="admin" onclick="switchPage('admin',this)" id="adminNav" style="display:none;">⚙️ 后台管理</a>
+    </nav>
+    <div style="margin-top:auto;padding:16px;color:rgba(255,255,255,.4);font-size:12px;">v2.0</div>
+  </div>
+  <div class="main">
+    <div class="topbar">
+      <div class="breadcrumb" id="breadcrumb">首页</div>
+      <div class="user-info">
+        <span id="topUsername" style="color:#555;font-size:13px;"></span>
+        <div class="avatar" id="topAvatar">U</div>
+        <button class="btn btn-default btn-sm" onclick="doLogout()">退出</button>
+      </div>
+    </div>
+    <div class="content">
+
+      <!-- 首页 -->
+      <div class="page active" id="page-home">
+        <div class="stat-row">
+          <div class="stat-card" onclick="switchPage('materials',null)">
+            <div class="num" id="statTotal">-</div>
+            <div class="label">物料总种类</div>
+          </div>
+          <div class="stat-card danger" onclick="filterLowStock()">
+            <div class="num" id="statLow">-</div>
+            <div class="label">低库存预警（≤5）</div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title">近期操作记录</div>
+          <table>
+            <thead><tr><th>时间</th><th>操作类型</th><th>物料名称</th><th>数量</th><th>操作前</th><th>操作后</th><th>操作人</th></tr></thead>
+            <tbody id="recentLogs"><tr><td colspan="7" style="text-align:center;color:#999;">加载中...</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 物料信息页 -->
+      <div class="page" id="page-materials">
+        <div class="card">
+          <!-- 筛选栏 -->
+          <div class="filter-bar">
+            <input id="fName" placeholder="名称" style="width:120px" oninput="debounceSearch()">
+            <input id="fCategory" placeholder="分类" style="width:100px" oninput="debounceSearch()">
+            <input id="fSpec" placeholder="规格" style="width:100px" oninput="debounceSearch()">
+            <input id="fLocation" placeholder="库位" style="width:100px" oninput="debounceSearch()">
+            <input id="fDateStart" type="date" placeholder="开始日期" style="width:130px" onchange="debounceSearch()">
+            <input id="fDateEnd" type="date" placeholder="结束日期" style="width:130px" onchange="debounceSearch()">
+            <button class="btn btn-default" onclick="toggleMoreFilters()">更多条件 ▾</button>
+            <button class="btn btn-primary" onclick="searchMaterials()">查询</button>
+            <button class="btn btn-default" onclick="resetFilters()">重置</button>
+          </div>
+          <div class="more-filters" id="moreFilters">
+            <input id="fUuid" placeholder="唯一ID" style="width:100px" oninput="debounceSearch()">
+            <input id="fCategory2" placeholder="2级分类" style="width:100px" oninput="debounceSearch()">
+            <input id="fCategoryItem" placeholder="分类项目" style="width:100px" oninput="debounceSearch()">
+            <input id="fChannel" placeholder="渠道" style="width:100px" oninput="debounceSearch()">
+            <input id="fPurchaseChain" placeholder="采购链" style="width:100px" oninput="debounceSearch()">
+          </div>
+          <div class="toolbar">
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <button class="btn btn-primary" onclick="openAddModal()" id="addBtn">+ 新增物料</button>
+              <button class="btn btn-primary btn-sm" onclick="openBatchEditModal()" id="batchEditBtn" style="display:none;">批量编辑</button>
+              <button class="btn btn-success btn-sm" onclick="openBatchStockModal('in')" id="batchInBtn" style="display:none;">批量入库</button>
+              <button class="btn btn-warning btn-sm" onclick="openBatchStockModal('out')" id="batchOutBtn" style="display:none;">批量领料</button>
+              <button class="btn btn-info btn-sm" onclick="openBatchStockModal('return')" id="batchReturnBtn" style="display:none;">批量还料</button>
+              <button class="btn btn-danger btn-sm" onclick="batchDelete()" id="batchDelBtn" style="display:none;">批量删除</button>
+              <span id="selectedCount" style="color:#999;font-size:13px;"></span>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <!-- 排序下拉 -->
+              <select id="sortSelect" onchange="searchMaterials()" style="height:32px;border:1px solid #e8e8e8;border-radius:4px;padding:0 8px;font-size:13px;">
+                <option value="newest">近期添加</option>
+                <option value="oldest">序号正序</option>
+                <option value="uuid_asc">唯一ID 正序</option>
+                <option value="uuid_desc">唯一ID 倒序</option>
+                <option value="seq_asc">序号 正序</option>
+                <option value="seq_desc">序号 倒序</option>
+                <option value="name_asc">名称 正序</option>
+                <option value="stock_asc">数量 升序</option>
+                <option value="stock_desc">数量 降序</option>
+                <option value="price_asc">单价 升序</option>
+                <option value="price_desc">单价 降序</option>
+                <option value="created_asc">创建时间 升序</option>
+                <option value="created_desc">创建时间 降序</option>
+              </select>
+              <!-- 列设置按钮 -->
+              <button class="btn btn-default" onclick="openColumnModal()" id="columnBtn" title="自定义列" style="padding:0 8px;">⚙️</button>
+              <div class="view-toggle">
+                <button id="btnList" class="active" onclick="setView('list')" title="列表">☰</button>
+                <button id="btnGrid" onclick="setView('grid')" title="图块">⊞</button>
+              </div>
+            </div>
+          </div>
+          <!-- 列表视图 -->
+          <div id="listView">
+            <table>
+              <thead id="materialThead"><tr><th style="width:36px;"><input type="checkbox" id="checkAll" onchange="toggleCheckAll(this)"></th></tr></thead>
+              <tbody id="materialTbody"><tr><td colspan="10" style="text-align:center;color:#999;padding:40px;">暂无数据</td></tr></tbody>
+            </table>
+          </div>
+          <!-- 图块视图 -->
+          <div id="gridView" class="grid-view" style="display:none;"></div>
+          <div id="matPagination" class="pagination"></div>
+        </div>
+      </div>
+
+      <!-- 操作日志页 -->
+      <div class="page" id="page-logs">
+        <div class="card">
+          <div class="filter-bar">
+            <select id="logType" style="height:34px;border:1px solid #e8e8e8;border-radius:4px;padding:0 10px;">
+              <option value="">全部类型</option>
+              <option value="入库">入库</option>
+              <option value="领料">领料</option>
+              <option value="还料">还料</option>
+            </select>
+            <input id="logMatName" placeholder="物料名称" style="width:120px">
+            <input id="logOperator" placeholder="操作人" style="width:90px">
+            <input id="logDateFrom" type="date" style="width:130px">
+            <input id="logDateTo" type="date" style="width:130px">
+            <button class="btn btn-primary" onclick="searchLogs()">查询</button>
+            <button class="btn btn-default" onclick="resetLogFilters()">重置</button>
+          </div>
+          <table>
+            <thead><tr><th>时间</th><th>操作</th><th>物料名称</th><th>物料码</th><th>数量</th><th>操作前库存</th><th>操作后库存</th><th>操作人</th><th>备注</th></tr></thead>
+            <tbody id="logTbody"><tr><td colspan="9" style="text-align:center;color:#999;padding:40px;">点击查询加载日志</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 用户管理页 -->
+      <div class="page" id="page-users">
+        <div class="card">
+          <div style="display:flex;justify-content:flex-end;margin-bottom:12px;">
+            <button class="btn btn-primary" onclick="openAddUserModal()">+ 新增用户</button>
+          </div>
+          <table>
+            <thead><tr><th>ID</th><th>用户名</th><th>角色</th><th>创建时间</th><th>操作</th></tr></thead>
+            <tbody id="userTbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 关于页 -->
+      <div class="page" id="page-about">
+        <div class="card">
+          <div class="card-title">关于物料管理系统</div>
+          <p><strong>版本：</strong>V2.0</p>
+          <p style="margin-top:8px;"><strong>功能说明：</strong></p>
+          <ul style="margin-top:6px;padding-left:20px;line-height:2;">
+            <li>物料管理：新增/编辑/删除物料，含条形码/二维码自动生成</li>
+            <li>库存业务：入库、领料、还料，支持批量操作</li>
+            <li>自定义列：灵活配置列表显示字段，支持拖拽排序</li>
+            <li>多种排序：按唯一ID、序号、名称、数量、单价、时间等排序</li>
+            <li>操作日志：全部操作自动记录，永久保存可追溯</li>
+            <li>权限管理：管理员/库管/领料员/访客四级权限</li>
+            <li>后台管理：品牌Logo上传、数据库字段扩展（仅管理员）</li>
+          </ul>
+          <p style="margin-top:16px;color:#999;font-size:12px;">默认账号：admin / admin123</p>
+        </div>
+      </div>
+
+      <!-- 后台管理页 -->
+      <div class="page" id="page-admin">
+        <div id="adminVerifyWrap" class="card" style="max-width:420px;margin:40px auto;">
+          <div class="card-title">🔐 后台管理 — 身份验证</div>
+          <p style="color:#888;margin-bottom:16px;font-size:13px;">请重新输入您的管理员密码以继续</p>
+          <div class="form-group">
+            <label class="form-label">管理员密码</label>
+            <input id="adminVerifyPass" class="form-control" type="password" placeholder="请输入密码" onkeydown="if(event.key==='Enter')doAdminVerify()">
+          </div>
+          <button class="btn btn-primary" style="width:100%;margin-top:4px;" onclick="doAdminVerify()">验证身份</button>
+        </div>
+
+        <div id="adminContent" style="display:none;">
+          <div class="admin-tabs">
+            <button class="admin-tab active" onclick="switchAdminTab('logo',this)">🖼 品牌 Logo</button>
+            <button class="admin-tab" onclick="switchAdminTab('fields',this)">🗄 数据库字段</button>
+            <button class="admin-tab" onclick="switchAdminTab('templates',this)">📋 模板管理</button>
+            <button class="admin-tab" onclick="switchAdminTab('thumbnails',this)">🖼 默认缩略图</button>
+            <button class="admin-tab" onclick="switchAdminTab('permissions',this)">🔐 角色权限</button>
+          </div>
+
+          <div id="adminTab-logo" class="admin-tab-panel card">
+            <div class="card-title">品牌 Logo 管理</div>
+            <p style="color:#888;font-size:13px;margin-bottom:16px;">上传后将替换侧边栏和登录页的品牌标识</p>
+            <div class="logo-preview-wrap">
+              <div id="logoPreviewBox" class="logo-preview-box">
+                <span id="logoPreviewPlaceholder" style="color:#ccc;font-size:13px;">暂无 Logo</span>
+                <img id="logoPreviewImg" src="" alt="品牌Logo" style="display:none;max-height:120px;max-width:260px;border-radius:6px;">
+              </div>
+              <div style="margin-top:16px;display:flex;gap:10px;align-items:center;">
+                <input type="file" id="logoFileInput" accept="image/*" style="display:none;" onchange="previewLogoFile()">
+                <button class="btn btn-default" onclick="document.getElementById('logoFileInput').click()">选择文件</button>
+                <span id="logoFileName" style="color:#888;font-size:13px;">未选择文件</span>
+                <button class="btn btn-primary" onclick="uploadLogo()">上传替换</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="adminTab-fields" class="admin-tab-panel card" style="display:none;">
+            <div class="card-title">数据库字段管理</div>
+            <p style="color:#888;font-size:13px;margin-bottom:16px;">可向 materials 物料表新增自定义字段</p>
+            <div style="display:flex;gap:10px;align-items:flex-end;margin-bottom:20px;flex-wrap:wrap;">
+              <div class="form-group" style="margin:0;">
+                <label class="form-label">字段名<span class="required">*</span></label>
+                <input id="newFieldName" class="form-control" placeholder="英文字段名" style="width:200px;">
+              </div>
+              <div class="form-group" style="margin:0;">
+                <label class="form-label">字段类型</label>
+                <select id="newFieldType" class="form-control" style="width:120px;">
+                  <option value="TEXT">TEXT</option>
+                  <option value="INTEGER">INTEGER</option>
+                  <option value="REAL">REAL</option>
+                </select>
+              </div>
+              <div class="form-group" style="margin:0;">
+                <label class="form-label">默认值</label>
+                <input id="newFieldDefault" class="form-control" placeholder="可选" style="width:120px;">
+              </div>
+              <button class="btn btn-primary" onclick="addDbField()" style="height:34px;margin-top:auto;">添加字段</button>
+            </div>
+            <table>
+              <thead><tr><th>字段名</th><th>类型</th><th>来源</th></tr></thead>
+              <tbody id="fieldsTbody"><tr><td colspan="3" style="text-align:center;color:#999;padding:20px;">加载中...</td></tr></tbody>
+            </table>
+          </div>
+
+          <div id="adminTab-templates" class="admin-tab-panel card" style="display:none;">
+            <div class="card-title">模板管理</div>
+            <p style="color:#888;font-size:13px;margin-bottom:16px;">管理分类、名称、规格等字段的历史记录，支持合并重复项</p>
+            <div class="template-manager-container">
+              <div class="template-type-tabs">
+                <button class="template-type-tab active" onclick="switchTemplateType('category',this)">分类</button>
+                <button class="template-type-tab" onclick="switchTemplateType('category2',this)">2级分类</button>
+                <button class="template-type-tab" onclick="switchTemplateType('category_item',this)">分类项目</button>
+                <button class="template-type-tab" onclick="switchTemplateType('name',this)">名称</button>
+                <button class="template-type-tab" onclick="switchTemplateType('spec',this)">规格</button>
+              </div>
+              <div id="templateList" class="template-list">
+                <p style="color:#999;text-align:center;padding:40px;">点击上方标签切换查看</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- 默认缩略图管理 -->
+          <div id="adminTab-thumbnails" class="admin-tab-panel card" style="display:none;">
+            <div class="card-title">默认缩略图管理</div>
+            <p style="color:#888;font-size:13px;margin-bottom:16px;">用于配置新增物料时可选的3张系统默认缩略图，可上传自定义替换</p>
+            <div class="default-thumbs-container">
+              <div class="default-thumb-item">
+                <div class="default-thumb-box" id="defaultThumb1">
+                  <span class="default-thumb-placeholder">暂无图片</span>
+                </div>
+                <div class="default-thumb-actions">
+                  <input type="file" id="defaultThumbFile1" style="display:none;" accept="image/*" onchange="onDefaultThumbSelected(this, 1)">
+                  <button class="btn btn-default btn-sm" onclick="document.getElementById('defaultThumbFile1').click()">选择文件</button>
+                  <button class="btn btn-primary btn-sm" onclick="uploadDefaultThumb(1)">上传</button>
+                </div>
+              </div>
+              <div class="default-thumb-item">
+                <div class="default-thumb-box" id="defaultThumb2">
+                  <span class="default-thumb-placeholder">暂无图片</span>
+                </div>
+                <div class="default-thumb-actions">
+                  <input type="file" id="defaultThumbFile2" style="display:none;" accept="image/*" onchange="onDefaultThumbSelected(this, 2)">
+                  <button class="btn btn-default btn-sm" onclick="document.getElementById('defaultThumbFile2').click()">选择文件</button>
+                  <button class="btn btn-primary btn-sm" onclick="uploadDefaultThumb(2)">上传</button>
+                </div>
+              </div>
+              <div class="default-thumb-item">
+                <div class="default-thumb-box" id="defaultThumb3">
+                  <span class="default-thumb-placeholder">暂无图片</span>
+                </div>
+                <div class="default-thumb-actions">
+                  <input type="file" id="defaultThumbFile3" style="display:none;" accept="image/*" onchange="onDefaultThumbSelected(this, 3)">
+                  <button class="btn btn-default btn-sm" onclick="document.getElementById('defaultThumbFile3').click()">选择文件</button>
+                  <button class="btn btn-primary btn-sm" onclick="uploadDefaultThumb(3)">上传</button>
+                </div>
+              </div>
+            </div>
+            <div style="margin-top:20px;padding-top:16px;border-top:1px solid #e8e8e8;">
+              <button class="btn btn-default" onclick="resetDefaultThumbs()">恢复系统默认</button>
+            </div>
+          </div>
+
+          <!-- 角色权限管理 -->
+          <div id="adminTab-permissions" class="admin-tab-panel card" style="display:none;">
+            <div class="card-title">角色权限管理</div>
+            <div class="perm-role-selector">
+              <div class="perm-role-tabs">
+                <button class="perm-role-tab active" onclick="switchPermRole('admin',this)">管理员</button>
+                <button class="perm-role-tab" onclick="switchPermRole('warehouse',this)">库管</button>
+                <button class="perm-role-tab" onclick="switchPermRole('picker',this)">领料员</button>
+                <button class="perm-role-tab" onclick="switchPermRole('guest',this)">访客</button>
+                <button class="perm-role-tab" onclick="switchPermRole('custom',this)">自定义</button>
+              </div>
+            </div>
+            <div id="permContent" class="perm-content">
+              <div class="perm-section">
+                <div class="perm-section-title">物料列表权限</div>
+                <div class="perm-item"><label><input type="checkbox" id="perm_material_list_view"> 查看物料列表</label></div>
+                <div class="perm-item"><label><input type="checkbox" id="perm_material_list_checkbox"> 复选框多选</label></div>
+                <div class="perm-item"><label><input type="checkbox" id="perm_material_list_batch"> 批量操作（编辑/入库/领料/还料/删除）</label></div>
+                <div class="perm-item"><label><input type="checkbox" id="perm_material_list_sort"> 排序功能</label></div>
+                <div class="perm-item"><label><input type="checkbox" id="perm_material_list_column"> 自定义列</label></div>
+                <div class="perm-item"><label><input type="checkbox" id="perm_material_list_filter"> 筛选功能</label></div>
+              </div>
+              <div class="perm-section">
+                <div class="perm-section-title">物料操作权限</div>
+                <div class="perm-item"><label><input type="checkbox" id="perm_material_add"> 新增物料</label></div>
+                <div class="perm-item"><label><input type="checkbox" id="perm_material_edit"> 编辑物料</label></div>
+                <div class="perm-item"><label><input type="checkbox" id="perm_material_delete"> 删除物料</label></div>
+                <div class="perm-item"><label><input type="checkbox" id="perm_stock_in"> 入库操作</label></div>
+                <div class="perm-item"><label><input type="checkbox" id="perm_stock_out"> 领料操作</label></div>
+                <div class="perm-item"><label><input type="checkbox" id="perm_stock_return"> 还料操作</label></div>
+              </div>
+              <div class="perm-section">
+                <div class="perm-section-title">后台配置权限</div>
+                <div class="perm-item"><label><input type="checkbox" id="perm_admin_logo"> 品牌 Logo</label></div>
+                <div class="perm-item"><label><input type="checkbox" id="perm_admin_fields"> 数据库字段</label></div>
+                <div class="perm-item"><label><input type="checkbox" id="perm_admin_templates"> 模板管理</label></div>
+                <div class="perm-item"><label><input type="checkbox" id="perm_admin_thumbnails"> 默认缩略图</label></div>
+                <div class="perm-item"><label><input type="checkbox" id="perm_admin_permissions"> 角色权限</label></div>
+              </div>
+              <div class="perm-section">
+                <div class="perm-section-title">其他权限</div>
+                <div class="perm-item"><label><input type="checkbox" id="perm_log_view"> 操作日志查看</label></div>
+                <div class="perm-item"><label><input type="checkbox" id="perm_user_manage"> 用户管理</label></div>
+              </div>
+              <div id="customRoleName" class="custom-role-name" style="display:none;margin-bottom:16px;">
+                <div class="form-group" style="margin:0;max-width:300px;">
+                  <label class="form-label">自定义角色名称</label>
+                  <input id="customRoleNameInput" class="form-control" placeholder="输入角色名称">
+                </div>
+              </div>
+            </div>
+            <div class="perm-footer">
+              <button class="btn btn-default" onclick="resetPermRole()">重置</button>
+              <button class="btn btn-primary" onclick="savePermRole()">保存</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<!-- 新增/编辑物料 Modal -->
+<div class="modal-overlay" id="materialModal">
+  <div class="modal material-modal">
+    <div class="modal-header">
+      <div class="modal-title" id="materialModalTitle">新增物料</div>
+      <button class="modal-close" onclick="closeModal('materialModal')">✕</button>
+    </div>
+    
+    <div class="material-form-container">
+      <!-- 左侧：缩略图区域 -->
+      <div class="material-form-left">
+        <label class="form-label">物料缩略图</label>
+        <div class="thumb-upload-area" id="thumbPreview">
+          <div class="thumb-default" onclick="selectDefaultThumb(0)">图1</div>
+          <div class="thumb-default" onclick="selectDefaultThumb(1)">图2</div>
+          <div class="thumb-default" onclick="selectDefaultThumb(2)">图3</div>
+        </div>
+        <input type="file" id="thumbFileInput" style="display:none;" accept="image/*" onchange="thumbFileSelected(this)">
+        <input type="hidden" id="croppedThumbData" value="">
+        <div class="thumb-upload-actions">
+          <button class="btn btn-default btn-sm" onclick="triggerThumbUpload()">📷 本地上传</button>
+          <button class="btn btn-default btn-sm" onclick="viewThumbHistory()" title="查看历史">📋 历史</button>
+        </div>
+        <p class="form-hint">支持JPG/PNG，建议正方形图片，自动裁切压缩</p>
+      </div>
+      
+      <!-- 右侧：表单区域 -->
+      <div class="material-form-right">
+        <!-- 模块1：基础核心信息 -->
+        <div class="form-section">
+          <div class="form-section-title">基础信息</div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">名称<span class="required">*</span></label>
+              <div class="datalist-wrapper">
+                <input id="fmName" class="form-control" placeholder="请输入或选择名称" autocomplete="off" oninput="loadSuggest('name','fmName','dlName')" onfocus="loadSuggest('name','fmName','dlName')">
+                <div id="dlName" class="custom-datalist"></div>
+              </div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">规格<span class="required">*</span></label>
+              <div class="datalist-wrapper">
+                <input id="fmSpec" class="form-control" placeholder="请输入或选择规格" autocomplete="off" oninput="loadSuggest('spec','fmSpec','dlSpec')" onfocus="loadSuggest('spec','fmSpec','dlSpec')">
+                <div id="dlSpec" class="custom-datalist"></div>
+              </div>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group" style="flex:0 0 160px;">
+              <label class="form-label">物料码<span class="required">*</span><span class="auto">前2位自动</span></label>
+              <div class="material-code-input">
+                <input id="fmMaterialCode" class="form-control" placeholder="年份+4位数字" maxlength="6" style="letter-spacing:2px;">
+                <span class="material-code-hint">前2位为当前年份</span>
+              </div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">分类<span class="required">*</span></label>
+              <div class="datalist-wrapper">
+                <input id="fmCategory" class="form-control" placeholder="请输入或选择分类" autocomplete="off" oninput="loadSuggest('category','fmCategory','dlCategory')" onfocus="loadSuggest('category','fmCategory','dlCategory')">
+                <div id="dlCategory" class="custom-datalist"></div>
+              </div>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">2级分类<span class="required">*</span></label>
+              <div class="datalist-wrapper">
+                <input id="fmCategory2" class="form-control" placeholder="请输入或选择" autocomplete="off" oninput="loadSuggest('category2','fmCategory2','dlCategory2')" onfocus="loadSuggest('category2','fmCategory2','dlCategory2')">
+                <div id="dlCategory2" class="custom-datalist"></div>
+              </div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">分类项目</label>
+              <div class="datalist-wrapper">
+                <input id="fmCategoryItem" class="form-control" placeholder="请输入或选择" autocomplete="off" oninput="loadSuggest('category_item','fmCategoryItem','dlCategoryItem')" onfocus="loadSuggest('category_item','fmCategoryItem','dlCategoryItem')">
+                <div id="dlCategoryItem" class="custom-datalist"></div>
+              </div>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">库位<span class="location-hint">如A-3-6，仅示例</span></label>
+              <input id="fmLocation" class="form-control" placeholder="库位编号">
+            </div>
+            <div class="form-row-empty"></div>
+          </div>
+        </div>
+        
+        <!-- 模块2：数量价格信息 -->
+        <div class="form-section">
+          <div class="form-section-title">数量价格</div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">数量</label>
+              <input id="fmStockQty" class="form-control" type="number" min="0" value="0">
+            </div>
+            <div class="form-group">
+              <label class="form-label">单价（元）</label>
+              <input id="fmUnitPrice" class="form-control" type="number" min="0" step="0.01" value="0">
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">运费（元）</label>
+              <input id="fmFreight" class="form-control" type="number" min="0" step="0.01" value="0">
+            </div>
+            <div class="form-row-empty"></div>
+          </div>
+        </div>
+        
+        <!-- 模块3：联系与渠道 -->
+        <div class="form-section">
+          <div class="form-section-title">联系渠道</div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">电话</label>
+              <input id="fmPhone" class="form-control" placeholder="联系电话">
+            </div>
+            <div class="form-group">
+              <label class="form-label">渠道</label>
+              <input id="fmChannel" class="form-control" placeholder="采购渠道">
+            </div>
+          </div>
+        </div>
+        
+        <!-- 模块4：采购链接 -->
+        <div class="form-section">
+          <div class="form-section-title">采购链接</div>
+          <div id="purchaseLinksContainer" class="purchase-links-container">
+            <div class="purchase-link-row">
+              <input type="url" class="form-control purchase-link-input" placeholder="请输入网址链接">
+              <button class="btn btn-default btn-sm" onclick="removePurchaseLink(this)" title="删除">×</button>
+            </div>
+          </div>
+          <button class="btn btn-default btn-sm" id="addPurchaseLinkBtn" onclick="addPurchaseLinkRow()" style="margin-top:8px;">+ 添加链接（最多5条）</button>
+        </div>
+        
+        <!-- 模块5：备注信息 -->
+        <div class="form-section">
+          <div class="form-section-title">备注信息</div>
+          <div class="form-group">
+            <label class="form-label">备注</label>
+            <textarea id="fmNote" class="form-control" rows="2" placeholder="备注信息"></textarea>
+          </div>
+          <div class="form-group">
+            <label class="form-label">备注2<span class="form-label-note">（文本/图片/附件）</span></label>
+            <div class="note2-preview-area" id="note2Preview">
+              <span style="color:#ccc;">暂无备注2</span>
+            </div>
+            <button class="btn btn-default btn-sm" onclick="openNote2Editor()" style="margin-top:8px;">📝 编辑备注2</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    
+    <div class="modal-footer">
+      <button class="btn btn-default" onclick="closeModal('materialModal')">取消</button>
+      <button class="btn btn-primary" onclick="saveMaterial()">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 图片裁切弹窗 -->
+<div class="modal-overlay" id="cropModal">
+  <div class="modal crop-modal">
+    <div class="modal-header">
+      <div class="modal-title">调整缩略图</div>
+      <button class="modal-close" onclick="cancelCrop()">✕</button>
+    </div>
+    <p class="crop-hint">拖动选框调整裁切区域，双击可切换拖动 / 裁切模式，滚轮缩放图片大小</p>
+    <div class="crop-wrapper">
+      <div class="crop-viewport">
+        <img id="cropImage" src="">
+      </div>
+    </div>
+    <div class="crop-footer">
+      <span class="crop-mode-hint" id="cropModeHint">当前模式：移动图片</span>
+      <div class="crop-actions">
+        <button class="btn btn-default" onclick="cancelCrop()">取消</button>
+        <button class="btn btn-primary" onclick="confirmCrop()">确认裁切</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 缩略图历史弹窗 -->
+<div class="modal-overlay" id="thumbHistoryModal">
+  <div class="modal" style="min-width:400px;">
+    <div class="modal-header">
+      <div class="modal-title">缩略图历史</div>
+      <button class="modal-close" onclick="closeModal('thumbHistoryModal')">✕</button>
+    </div>
+    <div id="thumbHistoryList" class="thumb-history-list"></div>
+  </div>
+</div>
+
+<!-- 批量编辑 Modal -->
+<div class="modal-overlay" id="batchEditModal">
+  <div class="modal" style="min-width:500px;">
+    <div class="modal-header">
+      <div class="modal-title">批量编辑</div>
+      <button class="modal-close" onclick="closeModal('batchEditModal')">✕</button>
+    </div>
+    <p style="color:#888;font-size:13px;margin-bottom:16px;">仅修改下方填写的字段，留空则保持原值</p>
+    <div id="batchEditForm">
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">分类</label>
+          <input id="bmCategory" class="form-control" placeholder="留空不修改">
+        </div>
+        <div class="form-group">
+          <label class="form-label">2级分类</label>
+          <input id="bmCategory2" class="form-control" placeholder="留空不修改">
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">分类项目</label>
+          <input id="bmCategoryItem" class="form-control" placeholder="留空不修改">
+        </div>
+        <div class="form-group">
+          <label class="form-label">库位</label>
+          <input id="bmLocation" class="form-control" placeholder="留空不修改">
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">数量（修改为）</label>
+          <input id="bmStockQty" class="form-control" type="number" min="0" placeholder="留空不修改">
+        </div>
+        <div class="form-group">
+          <label class="form-label">单价</label>
+          <input id="bmUnitPrice" class="form-control" type="number" min="0" step="0.01" placeholder="留空不修改">
+        </div>
+        <div class="form-group">
+          <label class="form-label">运费</label>
+          <input id="bmFreight" class="form-control" type="number" min="0" step="0.01" placeholder="留空不修改">
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">渠道</label>
+          <input id="bmChannel" class="form-control" placeholder="留空不修改">
+        </div>
+        <div class="form-group">
+          <label class="form-label">采购链</label>
+          <input id="bmPurchaseChain" class="form-control" placeholder="留空不修改">
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">备注</label>
+        <textarea id="bmNote" class="form-control" rows="2" placeholder="留空不修改"></textarea>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-default" onclick="closeModal('batchEditModal')">取消</button>
+      <button class="btn btn-primary" onclick="confirmBatchEdit()">确认修改</button>
+    </div>
+  </div>
+</div>
+
+<!-- 批量库存操作 Modal -->
+<div class="modal-overlay" id="batchStockModal">
+  <div class="modal" style="min-width:360px;">
+    <div class="modal-header">
+      <div class="modal-title" id="batchStockModalTitle">批量入库</div>
+      <button class="modal-close" onclick="closeModal('batchStockModal')">✕</button>
+    </div>
+    <p style="color:#888;font-size:13px;margin-bottom:12px;">已选 <span id="batchStockCount">0</span> 条物料</p>
+    <input type="hidden" id="batchStockOp">
+    <div class="form-group">
+      <label class="form-label">数量<span class="required">*</span>（每条）</label>
+      <input id="batchStockQty" class="form-control" type="number" min="1" placeholder="每条物料入库/领料数量">
+    </div>
+    <div class="form-group">
+      <label class="form-label">备注</label>
+      <input id="batchStockRemark" class="form-control" placeholder="可选">
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-default" onclick="closeModal('batchStockModal')">取消</button>
+      <button class="btn btn-primary" onclick="confirmBatchStock()">确认</button>
+    </div>
+  </div>
+</div>
+
+<!-- 列设置 Modal -->
+<div class="modal-overlay" id="columnModal">
+  <div class="modal" style="min-width:320px;">
+    <div class="modal-header">
+      <div class="modal-title">自定义列显示</div>
+      <button class="modal-close" onclick="closeModal('columnModal')">✕</button>
+    </div>
+    <p style="color:#888;font-size:13px;margin-bottom:12px;">勾选显示列，拖拽调整顺序</p>
+    <ul id="columnList" style="list-style:none;padding:0;margin:0 0 16px;max-height:300px;overflow-y:auto;"></ul>
+    <div style="display:flex;gap:8px;justify-content:flex-end;">
+      <button class="btn btn-default" onclick="resetColumnConfig()">重置</button>
+      <button class="btn btn-primary" onclick="confirmColumns()">确定</button>
+    </div>
+  </div>
+</div>
+
+<!-- 库存操作 Modal -->
+<div class="modal-overlay" id="stockModal">
+  <div class="modal" style="min-width:360px;">
+    <div class="modal-header">
+      <div class="modal-title" id="stockModalTitle">入库</div>
+      <button class="modal-close" onclick="closeModal('stockModal')">✕</button>
+    </div>
+    <div class="form-group">
+      <label class="form-label">物料</label>
+      <input id="stockMatName" class="form-control" readonly style="background:#f5f7fa;">
+    </div>
+    <div class="form-group">
+      <label class="form-label">当前库存</label>
+      <input id="stockCurrent" class="form-control" readonly style="background:#f5f7fa;">
+    </div>
+    <div class="form-group">
+      <label class="form-label">数量<span class="required">*</span></label>
+      <input id="stockQty" class="form-control" type="number" min="1" placeholder="请输入数量">
+    </div>
+    <div class="form-group">
+      <label class="form-label">备注</label>
+      <input id="stockRemark" class="form-control" placeholder="可选">
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-default" onclick="closeModal('stockModal')">取消</button>
+      <button class="btn btn-primary" id="stockConfirmBtn" onclick="confirmStock()">确认</button>
+    </div>
+  </div>
+</div>
+
+<!-- 条码/二维码 Modal -->
+<div class="modal-overlay" id="qrModal">
+  <div class="modal" style="min-width:320px;text-align:center;">
+    <div class="modal-header">
+      <div class="modal-title">条形码 / 二维码</div>
+      <button class="modal-close" onclick="closeModal('qrModal')">✕</button>
+    </div>
+    <div id="qrModalBody"></div>
+    <div class="modal-footer" style="justify-content:center;">
+      <button class="btn btn-primary" onclick="window.print()">打印</button>
+    </div>
+  </div>
+</div>
+
+<!-- 备注2详情 Modal -->
+<div class="modal-overlay" id="note2Modal">
+  <div class="modal" style="min-width:560px;">
+    <div class="modal-header">
+      <div class="modal-title">备注2 — 详情</div>
+      <button class="modal-close" onclick="closeModal('note2Modal')">✕</button>
+    </div>
+    <div id="note2List" style="min-height:80px;margin-bottom:16px;"></div>
+    <div style="border-top:1px solid #e8e8e8;padding-top:14px;">
+      <div class="form-row">
+        <div class="form-group" style="flex:0 0 120px;">
+          <select id="note2Type" class="form-control">
+            <option value="text">文字</option>
+            <option value="image">图片</option>
+            <option value="file">附件</option>
+          </select>
+        </div>
+        <div class="form-group" style="flex:1;">
+          <input id="note2Text" class="form-control" placeholder="文字内容（图片/附件则选择文件）">
+        </div>
+        <div class="form-group" style="flex:0 0 auto;">
+          <input id="note2File" type="file" style="display:none;" onchange="note2FileSelected()">
+          <button class="btn btn-default" onclick="document.getElementById('note2File').click()" id="note2FileBtn" style="display:none;">选择文件</button>
+        </div>
+      </div>
+      <button class="btn btn-primary btn-sm" onclick="addNote2Item()">添加</button>
+    </div>
+  </div>
+</div>
+
+<!-- 新增用户 Modal -->
+<div class="modal-overlay" id="addUserModal">
+  <div class="modal" style="min-width:360px;">
+    <div class="modal-header">
+      <div class="modal-title">新增用户</div>
+      <button class="modal-close" onclick="closeModal('addUserModal')">✕</button>
+    </div>
+    <div class="form-group">
+      <label class="form-label">用户名<span class="required">*</span></label>
+      <input id="newUsername" class="form-control" placeholder="用户名">
+    </div>
+    <div class="form-group">
+      <label class="form-label">密码<span class="required">*</span></label>
+      <input id="newPassword" class="form-control" type="password" placeholder="密码">
+    </div>
+    <div class="form-group">
+      <label class="form-label">角色</label>
+      <select id="newRole" class="form-control">
+        <option value="warehouse">库管</option>
+        <option value="picker">领料员</option>
+        <option value="admin">管理员</option>
+        <option value="guest">访客</option>
+      </select>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-default" onclick="closeModal('addUserModal')">取消</button>
+      <button class="btn btn-primary" onclick="createUser()">创建</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<style>
+.mat-row.selected td { background: #e6f4ff !important; }
+.drag-handle { cursor: grab; margin-right: 8px; color: #ccc; }
+.column-item { padding: 8px 12px; background: #fafafa; border: 1px solid #e8e8e8; margin-bottom: 4px; border-radius: 4px; }
+.column-item.active { background: #e6f4ff; border-color: #91caff; }
+.column-item label { cursor: pointer; display: flex; align-items: center; gap: 8px; }
+.column-item label input { cursor: pointer; }
+</style>
+
+<script src="https://cdn.jsdelivr.net/npm/cropperjs@1.6.2/dist/cropper.min.js"></script>
+<script>
+// 兼容处理：某些CDN版本通过default暴露
+window.CropperCtor = (typeof Cropper !== 'undefined' && Cropper.default) ? Cropper.default : Cropper;
+// 检测Cropper是否加载成功
+if (typeof window.CropperCtor === 'undefined') {
+  console.error('Cropper.js 加载失败！');
+} else {
+  console.log('Cropper.js 加载成功，版本:', window.CropperCtor.VERSION);
+}
+</script>
+<script src="/static/js/app.js?v=2"></script>
+</body>
+</html>
