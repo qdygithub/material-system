@@ -1,0 +1,51 @@
+# 数据库文件
+data/
+*.db
+*.sqlite
+*.sqlite3
+
+# 上传文件
+uploads/
+
+# Python 缓存
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# 虚拟环境
+venv/
+.venv/
+env/
+.env
+
+# IDE 配置
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# 日志文件
+*.log
+
+# CodeBuddy 配置
+.codebuddy/
+
+# 临时文件
+*.tmp
+*.bak
+*.backup
+
+# macOS
+.DS_Store
+
+# Windows
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# 其他
+*.egg-info/
+dist/
+build/
