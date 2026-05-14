@@ -138,14 +138,57 @@ def init_db():
     )''')
     
     # 角色权限配置表（V3.2重构）
-    c.execute('''CREATE TABLE IF NOT EXISTS role_permissions (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        role_id INTEGER NOT NULL,
-        perm_key TEXT NOT NULL,
-        enabled INTEGER DEFAULT 1,
-        created_at TEXT DEFAULT (datetime('now','localtime')),
-        FOREIGN KEY (role_id) REFERENCES roles(id)
-    )''')
+    # 检查是否存在旧结构（role TEXT列），需要重建
+    c.execute("PRAGMA table_info(role_permissions)")
+    columns = [row[1] for row in c.fetchall()]
+    
+    if 'role' in columns and 'role_id' not in columns:
+        # 旧表结构：role TEXT, permissions TEXT - 需要迁移到新结构
+        print("[DB] 检测到旧版 role_permissions 表，正在迁移...")
+        # 读取旧数据
+        c.execute("SELECT role, permissions FROM role_permissions")
+        old_data = c.fetchall()
+        
+        # 创建新表
+        c.execute('''CREATE TABLE role_permissions_new (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            role_id INTEGER NOT NULL,
+            perm_key TEXT NOT NULL,
+            enabled INTEGER DEFAULT 1,
+            created_at TEXT DEFAULT (datetime('now','localtime')),
+            FOREIGN KEY (role_id) REFERENCES roles(id)
+        )''')
+        
+        # 角色名到ID映射
+        role_name_to_id = {'admin': 1, '管理员': 1, 'warehouse': 2, '库管': 2, 
+                          'picker': 3, '领料员': 3, 'guest': 4, '访客': 4}
+        
+        # 迁移数据到新表
+        import json
+        for role_name, perms_json in old_data:
+            role_id = role_name_to_id.get(role_name, 1)
+            try:
+                perms = json.loads(perms_json) if perms_json else {}
+                for perm_key, enabled in perms.items():
+                    c.execute("INSERT INTO role_permissions_new (role_id, perm_key, enabled) VALUES (?, ?, ?)",
+                              (role_id, perm_key, 1 if enabled else 0))
+            except:
+                pass
+        
+        # 删除旧表，重命名新表
+        c.execute("DROP TABLE role_permissions")
+        c.execute("ALTER TABLE role_permissions_new RENAME TO role_permissions")
+        print("[DB] role_permissions 表迁移完成")
+    else:
+        # 新表结构或表不存在，确保表存在
+        c.execute('''CREATE TABLE IF NOT EXISTS role_permissions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            role_id INTEGER NOT NULL,
+            perm_key TEXT NOT NULL,
+            enabled INTEGER DEFAULT 1,
+            created_at TEXT DEFAULT (datetime('now','localtime')),
+            FOREIGN KEY (role_id) REFERENCES roles(id)
+        )''')
     
     # 初始化内置角色
     builtin_roles = [

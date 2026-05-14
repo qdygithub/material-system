@@ -4,6 +4,88 @@
 
 ---
 
+## V2.0 数据库迁移修复（2026-05-14）
+
+### 【版本修改记录】
+
+**日期**：2026-05-14
+**版本**：V2.0
+**修改模块**：数据库初始化
+**修改内容**：修复 `role_permissions` 表旧结构迁移问题
+
+---
+
+### 修改模块 / 文件
+
+| 文件 | 操作 | 说明 |
+|------|------|------|
+| `database.py` | 修改 | 添加旧表结构自动检测与迁移逻辑 |
+
+---
+
+### 修改内容
+
+#### 问题描述
+
+系统启动时报错：`table role_permissions has no column named role_id`
+
+#### 原因分析
+
+代码定义了新的表结构（`role_id`, `perm_key`, `enabled`），但现有数据库使用的是旧结构（`role TEXT`, `permissions TEXT`）。
+
+#### 解决方案
+
+在 `database.py` 中添加迁移逻辑：
+
+```python
+# 检测旧表结构
+if 'role' in columns and 'role_id' not in columns:
+    # 读取旧数据
+    c.execute("SELECT role, permissions FROM role_permissions")
+    old_data = c.fetchall()
+    
+    # 创建新表
+    c.execute('''CREATE TABLE role_permissions_new (...)''')
+    
+    # 迁移数据到新表
+    for role_name, perms_json in old_data:
+        role_id = role_name_to_id.get(role_name, 1)
+        # 解析 JSON 权限并逐条插入
+        ...
+    
+    # 删除旧表，重命名新表
+    c.execute("DROP TABLE role_permissions")
+    c.execute("ALTER TABLE role_permissions_new RENAME TO role_permissions")
+```
+
+#### 迁移结果
+
+| 项目 | 状态 |
+|------|------|
+| 表结构 | `id, role_id, perm_key, enabled, created_at` |
+| 数据迁移 | 完整保留 |
+| 外键约束 | 正常 |
+
+---
+
+### 优化 / 注意事项
+
+1. **自动迁移**：系统启动时自动检测并迁移旧表结构
+2. **数据完整**：保留所有原有的权限配置数据
+3. **向后兼容**：支持首次安装（直接创建新表）和升级安装（迁移旧表）
+
+---
+
+### Git 提交信息
+
+```
+V2.0: 数据库迁移修复
+- 新增: role_permissions 表旧结构自动迁移逻辑
+- 修复: 启动时表结构不匹配错误
+```
+
+---
+
 ## V1.9 菜单结构调整 - 符合设计手册 V3.2（2026-05-14）
 
 ### 【版本修改记录】
