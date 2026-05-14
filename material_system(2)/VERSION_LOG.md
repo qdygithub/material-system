@@ -4,6 +4,125 @@
 
 ---
 
+## V1.8 菜单重构 - 个人信息页面（2026-05-14）
+
+### 【版本修改记录】
+
+**日期**：2026-05-14
+**版本**：V1.8
+**修改模块**：前端菜单结构 / 用户管理
+**修改内容**：新增个人信息页面，删除独立用户管理菜单，用户管理移入个人信息页
+
+---
+
+### 修改模块 / 文件
+
+| 文件 | 操作 | 说明 |
+|------|------|------|
+| `templates/index.html` | 修改 | 新增个人信息页面、顶部用户下拉菜单 |
+| `static/js/app.js` | 修改 | 新增 profile 路由和页面逻辑 |
+| `routes/auth.py` | 修改 | 新增 `/api/me/password` 修改密码接口 |
+
+---
+
+### 修改内容
+
+#### 1. 新增个人信息页面 `#profile`
+
+**页面功能**：
+- 显示当前用户信息（用户名、角色、创建时间）
+- 修改密码功能（需验证旧密码，新密码至少6位）
+- 密码修改成功后自动退出重新登录
+
+**页面结构**：
+```html
+<div class="page" id="page-profile">
+  <!-- 用户信息头部 -->
+  <!-- 修改密码表单 -->
+  <!-- 用户管理区域（仅管理员可见） -->
+</div>
+```
+
+#### 2. 顶部用户下拉菜单
+
+**改动前**：
+```html
+<div class="user-info">
+  <span id="topUsername"></span>
+  <div class="avatar" id="topAvatar">U</div>
+  <button onclick="doLogout()">退出</button>
+</div>
+```
+
+**改动后**：
+```html
+<div class="dropdown" id="userDropdown">
+  <div class="user-info-trigger" onclick="toggleDropdown('userDropdownMenu')">
+    <span id="topUsername"></span>
+    <div class="avatar" id="topAvatar">U</div>
+    <span>▾</span>
+  </div>
+  <div class="dropdown-menu" id="userDropdownMenu">
+    <a href="#profile">👤 个人信息</a>
+    <button onclick="doLogout()">🚪 退出登录</button>
+  </div>
+</div>
+```
+
+#### 3. 删除侧边栏独立用户管理菜单
+
+**改动前**：
+```html
+<nav>
+  <a href="#home">🏠 首页</a>
+  <a href="#materials">📋 物料信息</a>
+  <a href="#logs">📝 操作日志</a>
+  <a href="#users" id="usersNav">👥 用户管理</a>  <!-- 删除 -->
+  <a href="#about">ℹ️ 关于</a>
+  <a href="#admin" id="adminNav">⚙️ 后台管理</a>
+</nav>
+```
+
+**改动后**：
+```html
+<nav>
+  <a href="#home">🏠 首页</a>
+  <a href="#materials">📋 物料信息</a>
+  <a href="#logs">📝 操作日志</a>
+  <a href="#about">ℹ️ 关于</a>
+  <a href="#admin" id="adminNav">⚙️ 后台管理</a>
+</nav>
+```
+
+#### 4. 用户管理移入个人信息页
+
+- 仅管理员角色在个人信息页显示"用户管理"区域
+- 保留新增用户、删除用户功能
+- 用户列表表格移入 `#profileUserManage` 区域
+
+#### 5. 后端 API 新增
+
+```python
+@auth_bp.route('/api/me/password', methods=['POST'])
+def change_password():
+    # 验证旧密码
+    # 更新新密码
+    # 返回成功/失败
+```
+
+---
+
+### 优化 / 注意事项
+
+1. **用户体验**：顶部下拉菜单更符合现代Web应用交互习惯
+2. **权限隔离**：用户管理仅对管理员可见，普通用户只能修改自己的密码
+3. **安全设计**：修改密码后自动退出，要求重新登录
+4. **向后兼容**：保留所有原有用户管理API不变
+
+---
+
+---
+
 ## V1.7 Hash路由重构（2026-05-14）
 
 ### 【版本修改记录】

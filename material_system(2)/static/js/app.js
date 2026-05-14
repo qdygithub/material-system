@@ -7,7 +7,7 @@ const Router = {
     'materials': 'materials',
     'material-detail': 'material-detail',
     'logs': 'logs',
-    'users': 'users',
+    'profile': 'profile',
     'about': 'about',
     'admin': 'admin',
     'admin-logo': 'admin',
@@ -110,8 +110,8 @@ const Router = {
       case 'logs':
         switchPage('logs');
         break;
-      case 'users':
-        switchPage('users');
+      case 'profile':
+        switchPage('profile');
         break;
       case 'about':
         switchPage('about');
@@ -229,7 +229,7 @@ function switchPage(page, el) {
     'home': '首页', 
     'materials': '物料信息', 
     'logs': '操作日志', 
-    'users': '用户管理', 
+    'profile': '个人信息',
     'about': '关于', 
     'admin': '后台管理'
   };
@@ -244,7 +244,7 @@ function switchPage(page, el) {
     searchMaterials();
   }
   if (page === 'logs') searchLogs();
-  if (page === 'users') loadUsers();
+  if (page === 'profile') loadProfile();
   if (page === 'admin') initAdminPage();
   
   closeAllDropdowns();
@@ -385,8 +385,6 @@ async function checkLogin() {
 }
 
 function initRoleNav(role) {
-  // 所有人都能看到用户管理（仅管理员可用）
-  document.getElementById('usersNav').style.display = role === 'admin' ? 'block' : 'none';
   document.getElementById('adminNav').style.display = role === 'admin' ? 'block' : 'none';
 }
 
@@ -1428,10 +1426,71 @@ function resetLogFilters() {
   searchLogs();
 }
 
-// ============ 用户管理 ============
-async function loadUsers() {
+// ============ 个人信息页面 ============
+async function loadProfile() {
+  if (!currentUser) return;
+
+  const roleLabels = {admin:'管理员', warehouse:'库管', picker:'领料员', guest:'访客'};
+  document.getElementById('profileUsername').textContent = currentUser.username;
+  document.getElementById('profileRole').textContent = '角色：' + (roleLabels[currentUser.role] || currentUser.role);
+  document.getElementById('profileAvatar').textContent = currentUser.username[0].toUpperCase();
+  document.getElementById('profileCreated').textContent = '创建时间：' + (currentUser.created_at || '-').slice(0, 10);
+
+  // 清空密码输入框
+  document.getElementById('profileOldPass').value = '';
+  document.getElementById('profileNewPass').value = '';
+  document.getElementById('profileConfirmPass').value = '';
+
+  // 仅管理员显示用户管理区域
+  const userManageEl = document.getElementById('profileUserManage');
+  if (userManageEl) {
+    userManageEl.style.display = currentUser.role === 'admin' ? 'block' : 'none';
+  }
+
+  // 加载用户列表（仅管理员）
+  if (currentUser.role === 'admin') {
+    await loadProfileUsers();
+  }
+}
+
+async function changePassword() {
+  const oldPass = document.getElementById('profileOldPass').value;
+  const newPass = document.getElementById('profileNewPass').value;
+  const confirmPass = document.getElementById('profileConfirmPass').value;
+
+  if (!oldPass || !newPass || !confirmPass) {
+    return toast('请填写所有密码字段', 'error');
+  }
+  if (newPass.length < 6) {
+    return toast('新密码至少6位字符', 'error');
+  }
+  if (newPass !== confirmPass) {
+    return toast('两次输入的新密码不一致', 'error');
+  }
+
+  const res = await api('/api/me/password', {
+    method: 'POST',
+    body: { old_password: oldPass, new_password: newPass }
+  });
+
+  if (res.success) {
+    toast('密码修改成功，请重新登录');
+    // 清空输入框
+    document.getElementById('profileOldPass').value = '';
+    document.getElementById('profileNewPass').value = '';
+    document.getElementById('profileConfirmPass').value = '';
+    // 延迟登出
+    setTimeout(() => doLogout(), 1500);
+  } else {
+    toast(res.error || '密码修改失败', 'error');
+  }
+}
+
+// ============ 用户管理（移入个人信息页） ============
+async function loadProfileUsers() {
   const users = await api('/api/users');
-  const tbody = document.getElementById('userTbody');
+  const tbody = document.getElementById('profileUserTbody');
+  if (!tbody) return;
   if (users.error) { tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;color:#999;">${users.error}</td></tr>`; return; }
   const roleLabels = {admin:'管理员', warehouse:'库管', picker:'领料员', guest:'访客'};
   tbody.innerHTML = users.map(u => `
@@ -1452,14 +1511,14 @@ async function createUser() {
     password: document.getElementById('newPassword').value,
     role: document.getElementById('newRole').value
   }});
-  if (res.success) { toast('用户创建成功'); closeModal('addUserModal'); loadUsers(); }
+  if (res.success) { toast('用户创建成功'); closeModal('addUserModal'); loadProfileUsers(); }
   else toast(res.error||'创建失败', 'error');
 }
 
 async function deleteUser(id) {
   if (!confirm('确认删除该用户？')) return;
   const res = await api(`/api/users/${id}`, {method:'DELETE'});
-  if (res.success) { toast('用户已删除'); loadUsers(); }
+  if (res.success) { toast('用户已删除'); loadProfileUsers(); }
   else toast(res.error||'删除失败', 'error');
 }
 

@@ -29,7 +29,33 @@ def logout():
 def me():
     if 'user_id' not in session:
         return jsonify({'logged_in': False})
-    return jsonify({'logged_in': True, 'username': session['username'], 'role': session['role']})
+    db = get_db()
+    user = db.execute("SELECT id, username, role, created_at FROM users WHERE id=?", (session['user_id'],)).fetchone()
+    db.close()
+    if user:
+        return jsonify({'logged_in': True, 'username': user['username'], 'role': user['role'], 'created_at': user['created_at']})
+    return jsonify({'logged_in': False})
+
+@auth_bp.route('/api/me/password', methods=['POST'])
+def change_password():
+    if 'user_id' not in session:
+        return jsonify({'error': '未登录'}), 401
+    data = request.get_json()
+    old_password = data.get('old_password', '').strip()
+    new_password = data.get('new_password', '').strip()
+    if not old_password or not new_password:
+        return jsonify({'error': '当前密码和新密码不能为空'}), 400
+    if len(new_password) < 6:
+        return jsonify({'error': '新密码至少6位字符'}), 400
+    db = get_db()
+    user = db.execute("SELECT * FROM users WHERE id=? AND password=?", (session['user_id'], old_password)).fetchone()
+    if not user:
+        db.close()
+        return jsonify({'error': '当前密码错误'}), 401
+    db.execute("UPDATE users SET password=? WHERE id=?", (new_password, session['user_id']))
+    db.commit()
+    db.close()
+    return jsonify({'success': True})
 
 @auth_bp.route('/api/users', methods=['GET'])
 def list_users():
