@@ -35,8 +35,9 @@
       <a href="#home" class="active" data-page="home">🏠 首页</a>
       <a href="#materials" data-page="materials">📋 物料信息</a>
       <a href="#logs" data-page="logs">📝 操作日志</a>
-      <a href="#about" data-page="about">ℹ️ 关于</a>
+      <a href="#profile" data-page="profile">👤 个人信息</a>
       <a href="#admin" data-page="admin" id="adminNav" style="display:none;">⚙️ 后台管理</a>
+      <a href="#about" data-page="about">ℹ️ 关于</a>
     </nav>
     <div style="margin-top:auto;padding:16px;color:rgba(255,255,255,.4);font-size:12px;">v2.0</div>
   </div>
@@ -44,18 +45,9 @@
     <div class="topbar">
       <div class="breadcrumb" id="breadcrumb">首页</div>
       <div class="user-info">
-        <div class="dropdown" id="userDropdown">
-          <div class="user-info-trigger" onclick="toggleDropdown('userDropdownMenu')" style="display:flex;align-items:center;gap:8px;cursor:pointer;padding:4px 8px;border-radius:6px;transition:background .2s;">
-            <span id="topUsername" style="color:#555;font-size:13px;"></span>
-            <div class="avatar" id="topAvatar">U</div>
-            <span style="color:#999;font-size:11px;">▾</span>
-          </div>
-          <div class="dropdown-menu" id="userDropdownMenu" style="right:0;left:auto;min-width:140px;">
-            <a href="#profile" style="display:block;padding:8px 12px;color:#333;text-decoration:none;font-size:13px;border-radius:4px;" onmouseover="this.style.background='#f5f7fa'" onmouseout="this.style.background='transparent'">👤 个人信息</a>
-            <div style="border-top:1px solid #e8e8e8;margin:4px 0;"></div>
-            <button onclick="doLogout()" style="width:100%;text-align:left;padding:8px 12px;background:none;border:none;color:#f56c6c;cursor:pointer;font-size:13px;border-radius:4px;" onmouseover="this.style.background='#fef0f0'" onmouseout="this.style.background='transparent'">🚪 退出登录</button>
-          </div>
-        </div>
+        <span id="topUsername" style="color:#555;font-size:13px;"></span>
+        <div class="avatar" id="topAvatar">U</div>
+        <button class="btn btn-default btn-sm" onclick="doLogout()">退出</button>
       </div>
     </div>
     <div class="content">
@@ -196,7 +188,8 @@
             <div class="avatar" style="width:64px;height:64px;font-size:28px;" id="profileAvatar">U</div>
             <div>
               <div style="font-size:18px;font-weight:600;" id="profileUsername">-</div>
-              <div style="color:#999;font-size:13px;margin-top:4px;" id="profileRole">-</div>
+              <div style="color:#666;font-size:13px;margin-top:4px;" id="profileRealName">-</div>
+              <div style="color:#999;font-size:13px;margin-top:2px;" id="profileRole">-</div>
               <div style="color:#999;font-size:12px;margin-top:2px;" id="profileCreated">-</div>
             </div>
           </div>
@@ -225,7 +218,7 @@
               <button class="btn btn-primary" onclick="openAddUserModal()">+ 新增用户</button>
             </div>
             <table>
-              <thead><tr><th>ID</th><th>用户名</th><th>角色</th><th>创建时间</th><th>操作</th></tr></thead>
+              <thead><tr><th>ID</th><th>用户名</th><th>真实姓名</th><th>角色</th><th>创建时间</th><th>操作</th></tr></thead>
               <tbody id="profileUserTbody"></tbody>
             </table>
           </div>

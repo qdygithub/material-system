@@ -30,10 +30,10 @@ def me():
     if 'user_id' not in session:
         return jsonify({'logged_in': False})
     db = get_db()
-    user = db.execute("SELECT id, username, role, created_at FROM users WHERE id=?", (session['user_id'],)).fetchone()
+    user = db.execute("SELECT id, username, real_name, role, created_at FROM users WHERE id=?", (session['user_id'],)).fetchone()
     db.close()
     if user:
-        return jsonify({'logged_in': True, 'username': user['username'], 'role': user['role'], 'created_at': user['created_at']})
+        return jsonify({'logged_in': True, 'username': user['username'], 'real_name': user.get('real_name', ''), 'role': user['role'], 'created_at': user['created_at']})
     return jsonify({'logged_in': False})
 
 @auth_bp.route('/api/me/password', methods=['POST'])
@@ -62,7 +62,7 @@ def list_users():
     if session.get('role') != 'admin':
         return jsonify({'error': '权限不足'}), 403
     db = get_db()
-    rows = db.execute("SELECT id, username, role, created_at FROM users").fetchall()
+    rows = db.execute("SELECT id, username, real_name, role, created_at FROM users").fetchall()
     db.close()
     return jsonify([dict(r) for r in rows])
 

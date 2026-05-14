@@ -1432,6 +1432,7 @@ async function loadProfile() {
 
   const roleLabels = {admin:'管理员', warehouse:'库管', picker:'领料员', guest:'访客'};
   document.getElementById('profileUsername').textContent = currentUser.username;
+  document.getElementById('profileRealName').textContent = currentUser.real_name || '未设置';
   document.getElementById('profileRole').textContent = '角色：' + (roleLabels[currentUser.role] || currentUser.role);
   document.getElementById('profileAvatar').textContent = currentUser.username[0].toUpperCase();
   document.getElementById('profileCreated').textContent = '创建时间：' + (currentUser.created_at || '-').slice(0, 10);
@@ -1491,12 +1492,13 @@ async function loadProfileUsers() {
   const users = await api('/api/users');
   const tbody = document.getElementById('profileUserTbody');
   if (!tbody) return;
-  if (users.error) { tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;color:#999;">${users.error}</td></tr>`; return; }
+  if (users.error) { tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;color:#999;">${users.error}</td></tr>`; return; }
   const roleLabels = {admin:'管理员', warehouse:'库管', picker:'领料员', guest:'访客'};
   tbody.innerHTML = users.map(u => `
     <tr>
       <td>${u.id}</td>
       <td>${u.username}</td>
+      <td>${u.real_name || '-'}</td>
       <td><span class="badge ${u.role==='admin'?'badge-danger':u.role==='warehouse'?'badge-success':u.role==='picker'?'badge-info':'badge-warning'}">${roleLabels[u.role]||u.role}</span></td>
       <td style="font-size:12px;color:#999;">${(u.created_at||'').slice(0,10)}</td>
       <td>${u.username!=='admin'?`<button class="btn btn-danger btn-sm" onclick="deleteUser(${u.id})">删除</button>`:''}</td>
