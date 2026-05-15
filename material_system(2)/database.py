@@ -261,6 +261,13 @@ def init_db():
     except sqlite3.OperationalError:
         c.execute("ALTER TABLE users ADD COLUMN real_name TEXT DEFAULT ''")
     
+    # 迁移：为旧表添加 avatar 字段
+    try:
+        c.execute("SELECT avatar FROM users LIMIT 1")
+    except sqlite3.OperationalError:
+        c.execute("ALTER TABLE users ADD COLUMN avatar TEXT DEFAULT ''")
+        print("[DB] 已添加 avatar 字段到 users 表")
+    
     # 默认管理员账号（V3.2，使用 role_id）
     c.execute("INSERT OR IGNORE INTO users (username, password, role_id, real_name) VALUES ('admin', 'admin123', 1, '管理员')")
 

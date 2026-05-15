@@ -4,6 +4,107 @@
 
 ---
 
+## V2.1 功能增强（2026-05-15）
+
+### 【版本修改记录】
+
+**日期**：2026-05-15
+**版本**：V2.1
+**修改模块**：个人信息 / 用户管理 / 角色权限
+**修改内容**：完善头像上传、确认密码、自定义角色功能
+
+---
+
+### 修改模块 / 文件
+
+| 文件 | 操作 | 说明 |
+|------|------|------|
+| `routes/auth.py` | 修改 | 头像上传 API、角色权限 API 适配新数据库结构 |
+| `database.py` | 修改 | 添加 avatar 字段迁移 |
+| `templates/index.html` | 修改 | 头像上传 UI、确认密码输入、自定义角色标签 |
+| `static/js/app.js` | 修改 | 头像裁切上传、新增用户验证、角色权限管理 |
+
+---
+
+### 修改内容
+
+#### 1. 个人信息头像上传功能
+
+**前端**：
+- 头像区域添加相机图标，点击可选择图片
+- 支持 Cropper.js 裁切（200x200 正方形）
+- 上传后实时更新页面显示
+
+**后端 API**：
+```python
+POST /api/me/avatar  # 上传头像（支持 JSON base64 或文件上传）
+DELETE /api/me/avatar  # 删除头像
+```
+
+**数据库**：
+- `users` 表新增 `avatar` 字段（存储文件名）
+
+#### 2. 新增用户确认密码
+
+**改动前**：
+```html
+<div class="form-group">
+  <label class="form-label">密码<span class="required">*</span></label>
+  <input id="newPassword" class="form-control" type="password" placeholder="密码">
+</div>
+<!-- 无确认密码 -->
+```
+
+**改动后**：
+```html
+<div class="form-group">
+  <label class="form-label">密码<span class="required">*</span></label>
+  <input id="newPassword" class="form-control" type="password" placeholder="密码">
+</div>
+<div class="form-group">
+  <label class="form-label">确认密码<span class="required">*</span></label>
+  <input id="newPasswordConfirm" class="form-control" type="password" placeholder="再次输入密码">
+</div>
+```
+
+**验证逻辑**：
+- 两次密码必须一致
+- 密码至少 6 位
+- 新增真实姓名字段
+
+#### 3. 角色权限管理自定义角色
+
+**API 修复**：
+- 适配新的数据库结构（`role_id`, `perm_key`, `enabled`）
+- 支持创建、编辑、删除自定义角色
+
+**前端**：
+- 标签页显示预置角色（管理员、库管、领料员、访客）
+- "自定义角色"按钮点击后可输入新角色名称
+- 保存时自动创建新角色
+
+---
+
+### 优化 / 注意事项
+
+1. **头像处理**：使用 Pillow 库自动裁切为 200x200 像素
+2. **密码安全**：前端验证两次密码一致，后端验证密码长度
+3. **角色管理**：预置角色（1-4）不可删除，自定义角色可自由增删
+
+---
+
+### Git 提交信息
+
+```
+V2.1: 功能增强 - 头像上传、确认密码、自定义角色
+- 新增: 个人信息头像上传功能（支持裁切）
+- 新增: 新增用户确认密码验证
+- 修复: 角色权限 API 适配新数据库结构
+- 新增: 自定义角色创建功能
+```
+
+---
+
 ## V2.0 数据库迁移修复（2026-05-14）
 
 ### 【版本修改记录】

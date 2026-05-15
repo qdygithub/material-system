@@ -30,10 +30,20 @@ def me():
     if 'user_id' not in session:
         return jsonify({'logged_in': False})
     db = get_db()
-    user = db.execute("SELECT id, username, real_name, role, created_at FROM users WHERE id=?", (session['user_id'],)).fetchone()
+    user = db.execute("SELECT id, username, real_name, role, created_at, avatar FROM users WHERE id=?", (session['user_id'],)).fetchone()
     db.close()
     if user:
-        return jsonify({'logged_in': True, 'username': user['username'], 'real_name': user.get('real_name', ''), 'role': user['role'], 'created_at': user['created_at']})
+        avatar_url = ''
+        if user['avatar']:
+            avatar_url = f'/uploads/{user["avatar"]}'
+        return jsonify({
+            'logged_in': True,
+            'username': user['username'],
+            'real_name': user['real_name'] if 'real_name' in user.keys() else '',
+            'role': user['role'],
+            'created_at': user['created_at'],
+            'avatar': avatar_url
+        })
     return jsonify({'logged_in': False})
 
 @auth_bp.route('/api/me/password', methods=['POST'])
@@ -112,6 +122,110 @@ def admin_verify():
     if not user:
         return jsonify({'error': '密码错误，验证失败'}), 401
     session['admin_verified'] = True
+    return jsonify({'success': True})
+
+# ============ 用户头像上传 ============
+@auth_bp.route('/api/me/avatar', methods=['POST'])
+def upload_avatar():
+    """上传当前用户头像"""
+    if 'user_id' not in session:
+        return jsonify({'error': '未登录'}), 401
+    
+    # 支持 JSON 格式的 base64 数据
+    image_data = None
+    if request.is_json:
+        data = request.get_json(silent=True)
+        if data and isinstance(data, dict):
+            image_data = data.get('imageData')
+    
+    # 尝试获取 JSON 数据（强制解析）
+    if not image_data:
+        try:
+            import json
+            raw_data = request.get_data(as_text=True)
+            if raw_data:
+                data = json.loads(raw_data)
+                if isinstance(data, dict):
+                    image_data = data.get('imageData')
+        except:
+            pass
+    
+    from config import Config
+    
+    if image_data:
+        try:
+            import base64
+            img_data = image_data
+            if ',' in img_data:
+                img_data = img_data.split(',')[1]
+            img_bytes = base64.b64decode(img_data)
+            from PIL import Image
+            import io
+            img = Image.open(io.BytesIO(img_bytes))
+            if img.mode not in ('RGB', 'RGBA'):
+                img = img.convert('RGB')
+            # 头像尺寸 200x200
+            img = img.resize((200, 200), Image.LANCZOS)
+            
+            # 保存为用户专属文件名
+            filename = f'avatar_{session["user_id"]}.jpg'
+            save_path = os.path.join(Config.UPLOAD_DIR, filename)
+            img.save(save_path, 'JPEG', quality=85)
+            
+            # 更新数据库
+            db = get_db()
+            db.execute("UPDATE users SET avatar=? WHERE id=?", (filename, session['user_id']))
+            db.commit()
+            db.close()
+            
+            return jsonify({'success': True, 'avatar_url': f'/uploads/{filename}'})
+        except Exception as e:
+            return jsonify({'error': f'图片处理失败: {str(e)}'}), 500
+    elif 'file' in request.files:
+        f = request.files['file']
+        ext = os.path.splitext(f.filename)[1].lower()
+        if ext not in ['.jpg', '.jpeg', '.png', '.gif', '.webp']:
+            return jsonify({'error': '仅支持图片格式（jpg/png/gif/webp）'}), 400
+        try:
+            from PIL import Image
+            img = Image.open(f)
+            if img.mode not in ('RGB', 'RGBA'):
+                img = img.convert('RGB')
+            img = img.resize((200, 200), Image.LANCZOS)
+            
+            filename = f'avatar_{session["user_id"]}.jpg'
+            save_path = os.path.join(Config.UPLOAD_DIR, filename)
+            img.save(save_path, 'JPEG', quality=85)
+            
+            db = get_db()
+            db.execute("UPDATE users SET avatar=? WHERE id=?", (filename, session['user_id']))
+            db.commit()
+            db.close()
+            
+            return jsonify({'success': True, 'avatar_url': f'/uploads/{filename}'})
+        except Exception as e:
+            return jsonify({'error': f'图片处理失败: {str(e)}'}), 500
+    else:
+        return jsonify({'error': '未上传文件或图片数据'}), 400
+
+@auth_bp.route('/api/me/avatar', methods=['DELETE'])
+def delete_avatar():
+    """删除当前用户头像"""
+    if 'user_id' not in session:
+        return jsonify({'error': '未登录'}), 401
+    
+    from config import Config
+    filename = f'avatar_{session["user_id"]}.jpg'
+    save_path = os.path.join(Config.UPLOAD_DIR, filename)
+    
+    if os.path.exists(save_path):
+        os.remove(save_path)
+    
+    db = get_db()
+    db.execute("UPDATE users SET avatar='' WHERE id=?", (session['user_id'],))
+    db.commit()
+    db.close()
+    
     return jsonify({'success': True})
 
 # ============ 后台管理 - Logo上传 ============
@@ -321,20 +435,41 @@ def reset_default_thumbnails():
     return jsonify({'success': True})
 
 # ============ 后台管理 - 角色权限管理 ============
+# 角色名到ID映射
+ROLE_NAME_TO_ID = {'admin': 1, 'warehouse': 2, 'picker': 3, 'guest': 4}
+ROLE_ID_TO_NAME = {1: 'admin', 2: 'warehouse', 3: 'picker', 4: 'guest'}
+
 @auth_bp.route('/api/admin/permissions', methods=['GET'])
 def get_role_permissions():
     if session.get('role') != 'admin' or not session.get('admin_verified'):
         return jsonify({'error': '请先完成管理员验证'}), 403
     db = get_db()
-    rows = db.execute("SELECT role, permissions, updated_at FROM role_permissions ORDER BY role").fetchall()
-    db.close()
-    import json
+    
+    # 获取所有角色（包括内置和自定义）
+    roles = db.execute("SELECT id, name, is_builtin FROM roles ORDER BY id").fetchall()
+    
     result = []
-    for r in rows:
-        item = dict(r)
-        item['permissions'] = json.loads(r['permissions'])
-        item['is_preset'] = r['role'] in ['admin', 'warehouse', 'picker', 'guest']
-        result.append(item)
+    for role in roles:
+        role_id = role['id']
+        role_name = role['name']
+        is_builtin = bool(role['is_builtin'])
+        
+        # 获取该角色的所有权限
+        perms = db.execute("SELECT perm_key, enabled FROM role_permissions WHERE role_id=?", (role_id,)).fetchall()
+        permissions = {}
+        for p in perms:
+            permissions[p['perm_key']] = bool(p['enabled'])
+        
+        result.append({
+            'role_id': role_id,
+            'role': role_name,
+            'permissions': permissions,
+            'is_preset': is_builtin,
+            'is_custom': not is_builtin
+        })
+    
+    # 获取自定义角色（可能在roles表但不在role_permissions中）
+    db.close()
     return jsonify(result)
 
 @auth_bp.route('/api/admin/permissions', methods=['POST'])
@@ -342,35 +477,66 @@ def save_role_permissions():
     if session.get('role') != 'admin' or not session.get('admin_verified'):
         return jsonify({'error': '请先完成管理员验证'}), 403
     data = request.get_json()
-    role = data.get('role', '').strip()
+    role_name = data.get('role', '').strip()
     permissions = data.get('permissions', {})
-    if not role:
+    is_new = data.get('is_new', False)
+    
+    if not role_name:
         return jsonify({'error': '角色名称不能为空'}), 400
-
-    import json
+    
     db = get_db()
-    # 不允许修改预置角色的角色名
-    if role in ['admin', 'warehouse', 'picker', 'guest']:
-        db.execute("UPDATE role_permissions SET permissions=? WHERE role=?",
-                   (json.dumps(permissions), role))
+    
+    # 预置角色（1-4）不允许修改名称
+    if role_name in ROLE_NAME_TO_ID and ROLE_NAME_TO_ID[role_name] <= 4:
+        role_id = ROLE_NAME_TO_ID[role_name]
     else:
-        db.execute("INSERT OR REPLACE INTO role_permissions (role, permissions, updated_at) VALUES (?, ?, datetime('now','localtime'))",
-                   (role, json.dumps(permissions)))
+        # 检查是否已存在该角色名
+        existing = db.execute("SELECT id FROM roles WHERE name=?", (role_name,)).fetchone()
+        if existing:
+            role_id = existing['id']
+        else:
+            # 创建新角色
+            cursor = db.execute("INSERT INTO roles (name, is_builtin) VALUES (?, 0)", (role_name,))
+            role_id = cursor.lastrowid
+    
+    # 清除旧权限
+    db.execute("DELETE FROM role_permissions WHERE role_id=?", (role_id,))
+    
+    # 插入新权限
+    for perm_key, enabled in permissions.items():
+        db.execute("INSERT INTO role_permissions (role_id, perm_key, enabled) VALUES (?, ?, ?)",
+                   (role_id, perm_key, 1 if enabled else 0))
+    
     db.commit()
     db.close()
-    return jsonify({'success': True})
+    return jsonify({'success': True, 'role_id': role_id})
 
-@auth_bp.route('/api/admin/permissions/<role>', methods=['DELETE'])
-def delete_role_permission(role):
+@auth_bp.route('/api/admin/permissions/<int:role_id>', methods=['DELETE'])
+def delete_role_permission(role_id):
     if session.get('role') != 'admin' or not session.get('admin_verified'):
         return jsonify({'error': '请先完成管理员验证'}), 403
-    if role in ['admin', 'warehouse', 'picker', 'guest']:
+    # 不允许删除预置角色（1-4）
+    if role_id <= 4:
         return jsonify({'error': '预置角色不可删除'}), 400
+    
     db = get_db()
-    db.execute("DELETE FROM role_permissions WHERE role=?", (role,))
+    # 删除角色权限
+    db.execute("DELETE FROM role_permissions WHERE role_id=?", (role_id,))
+    # 删除角色
+    db.execute("DELETE FROM roles WHERE id=? AND is_builtin=0", (role_id,))
     db.commit()
     db.close()
     return jsonify({'success': True})
+
+@auth_bp.route('/api/admin/roles', methods=['GET'])
+def get_all_roles():
+    """获取所有角色列表（包括自定义），用于用户管理中的角色选择"""
+    if session.get('role') != 'admin' or not session.get('admin_verified'):
+        return jsonify({'error': '请先完成管理员验证'}), 403
+    db = get_db()
+    roles = db.execute("SELECT id, name, is_builtin FROM roles ORDER BY id").fetchall()
+    db.close()
+    return jsonify([{'id': r['id'], 'name': r['name'], 'is_builtin': bool(r['is_builtin'])} for r in roles])
 
 # ============ 获取当前用户权限 ============
 @auth_bp.route('/api/my-permissions', methods=['GET'])

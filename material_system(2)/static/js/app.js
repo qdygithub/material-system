@@ -1434,8 +1434,15 @@ async function loadProfile() {
   document.getElementById('profileUsername').textContent = currentUser.username;
   document.getElementById('profileRealName').textContent = currentUser.real_name || '未设置';
   document.getElementById('profileRole').textContent = '角色：' + (roleLabels[currentUser.role] || currentUser.role);
-  document.getElementById('profileAvatar').textContent = currentUser.username[0].toUpperCase();
   document.getElementById('profileCreated').textContent = '创建时间：' + (currentUser.created_at || '-').slice(0, 10);
+
+  // 加载头像
+  const avatarEl = document.getElementById('profileAvatar');
+  if (currentUser.avatar) {
+    avatarEl.innerHTML = `<img src="${currentUser.avatar}" style="width:64px;height:64px;border-radius:50%;object-fit:cover;">`;
+  } else {
+    avatarEl.textContent = currentUser.username[0].toUpperCase();
+  }
 
   // 清空密码输入框
   document.getElementById('profileOldPass').value = '';
@@ -1451,6 +1458,91 @@ async function loadProfile() {
   // 加载用户列表（仅管理员）
   if (currentUser.role === 'admin') {
     await loadProfileUsers();
+  }
+}
+
+// ============ 头像上传 ============
+let avatarCropper = null;
+
+function avatarFileSelected(input) {
+  if (!input.files || !input.files[0]) return;
+  const file = input.files[0];
+  if (!file.type.startsWith('image/')) {
+    toast('请选择图片文件', 'error');
+    return;
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    toast('图片大小不能超过5MB', 'error');
+    return;
+  }
+
+  // 显示裁切弹窗
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    const img = document.getElementById('avatarCropImage');
+    img.src = e.target.result;
+    openModal('avatarCropModal');
+    
+    // 初始化裁切器
+    if (avatarCropper) avatarCropper.destroy();
+    avatarCropper = new window.CropperCtor(img, {
+      aspectRatio: 1,
+      viewMode: 1,
+      dragMode: 'move',
+      autoCropArea: 0.9,
+      restore: false,
+      guides: true,
+      center: true,
+      highlight: false,
+      cropBoxMovable: true,
+      cropBoxResizable: true,
+      toggleDragModeOnDblclick: false
+    });
+  };
+  reader.readAsDataURL(file);
+}
+
+function closeAvatarCrop() {
+  closeModal('avatarCropModal');
+  if (avatarCropper) {
+    avatarCropper.destroy();
+    avatarCropper = null;
+  }
+  document.getElementById('avatarFileInput').value = '';
+}
+
+async function cropAndUploadAvatar() {
+  if (!avatarCropper) return;
+  
+  const canvas = avatarCropper.getCroppedCanvas({
+    width: 200,
+    height: 200,
+    imageSmoothingEnabled: true,
+    imageSmoothingQuality: 'high'
+  });
+  
+  const imageData = canvas.toDataURL('image/jpeg', 0.9);
+  
+  try {
+    const res = await api('/api/me/avatar', {
+      method: 'POST',
+      body: { imageData }
+    });
+    
+    if (res.success) {
+      toast('头像上传成功');
+      // 更新当前用户头像
+      currentUser.avatar = res.avatar_url;
+      document.getElementById('profileAvatar').innerHTML = `<img src="${res.avatar_url}" style="width:64px;height:64px;border-radius:50%;object-fit:cover;">`;
+      // 更新顶部头像
+      const topAvatar = document.getElementById('topAvatar');
+      if (topAvatar) topAvatar.innerHTML = `<img src="${res.avatar_url}" style="width:32px;height:32px;border-radius:50%;object-fit:cover;">`;
+      closeAvatarCrop();
+    } else {
+      toast(res.error || '上传失败', 'error');
+    }
+  } catch (err) {
+    toast('上传失败: ' + err.message, 'error');
   }
 }
 
@@ -1505,15 +1597,39 @@ async function loadProfileUsers() {
     </tr>`).join('');
 }
 
-function openAddUserModal() { openModal('addUserModal'); }
+function openAddUserModal() { 
+  // 清空表单
+  document.getElementById('newUsername').value = '';
+  document.getElementById('newRealName').value = '';
+  document.getElementById('newPassword').value = '';
+  document.getElementById('newPasswordConfirm').value = '';
+  document.getElementById('newRole').value = 'warehouse';
+  openModal('addUserModal'); 
+}
 
 async function createUser() {
+  const username = document.getElementById('newUsername').value.trim();
+  const realName = document.getElementById('newRealName').value.trim();
+  const password = document.getElementById('newPassword').value;
+  const passwordConfirm = document.getElementById('newPasswordConfirm').value;
+  const role = document.getElementById('newRole').value;
+  
+  // 验证
+  if (!username) return toast('用户名不能为空', 'error');
+  if (password.length < 6) return toast('密码至少6位字符', 'error');
+  if (password !== passwordConfirm) return toast('两次输入的密码不一致', 'error');
+  
   const res = await api('/api/users', {method:'POST', body:{
-    username: document.getElementById('newUsername').value,
-    password: document.getElementById('newPassword').value,
-    role: document.getElementById('newRole').value
+    username: username,
+    real_name: realName,
+    password: password,
+    role: role
   }});
-  if (res.success) { toast('用户创建成功'); closeModal('addUserModal'); loadProfileUsers(); }
+  if (res.success) { 
+    toast('用户创建成功'); 
+    closeModal('addUserModal'); 
+    loadProfileUsers(); 
+  }
   else toast(res.error||'创建失败', 'error');
 }
 
@@ -1892,18 +2008,84 @@ async function resetDefaultThumbs() {
 // ============ 角色权限管理 ============
 let currentPermRole = 'admin';
 let permRoleOriginalData = {};
+let currentPermRoleId = 1;
 
 async function loadRolePermissions() {
   const res = await api('/api/admin/permissions');
-  if (!res || res.error) return;
+  if (!res || res.error) {
+    toast('加载权限失败: ' + (res?.error || '未知错误'), 'error');
+    return;
+  }
 
   permRoleOriginalData = {};
   for (const item of res) {
     permRoleOriginalData[item.role] = { ...item.permissions };
+    permRoleOriginalData[item.role_id] = { ...item.permissions };
   }
 
+  // 更新自定义角色标签页
+  updateCustomRoleTabs(res);
+  
   // 默认显示admin
   switchPermRole('admin', document.querySelector('.perm-role-tab'));
+}
+
+function updateCustomRoleTabs(roles) {
+  // 移除旧的自定义角色标签（保留预置的4个和"自定义"按钮）
+  const tabsContainer = document.querySelector('.perm-role-tabs');
+  if (!tabsContainer) return;
+  
+  // 保留前5个（admin, warehouse, picker, guest, 自定义）
+  const presetTabs = tabsContainer.querySelectorAll('.perm-role-tab');
+  const customTabs = [];
+  presetTabs.forEach(tab => {
+    if (!['admin', 'warehouse', 'picker', 'guest'].includes(tab.textContent.replace(/[\u4e00-\u9fa5]/g, '').trim())) {
+      // 这是自定义标签或"自定义"按钮
+    }
+  });
+  
+  // 添加自定义角色标签
+  let customTab = tabsContainer.querySelector('.custom-role-add-btn');
+  if (!customTab) {
+    customTab = document.createElement('button');
+    customTab.className = 'perm-role-tab custom-role-add-btn';
+    customTab.textContent = '+';
+    customTab.title = '添加自定义角色';
+    customTab.onclick = () => showAddCustomRoleDialog();
+    tabsContainer.appendChild(customTab);
+  }
+  
+  // 更新自定义角色列表（删除旧标签）
+  tabsContainer.querySelectorAll('.perm-role-tab[data-custom]').forEach(el => el.remove());
+  
+  // 添加自定义角色标签
+  roles.filter(r => r.is_custom).forEach(role => {
+    const tab = document.createElement('button');
+    tab.className = 'perm-role-tab';
+    tab.setAttribute('data-custom', 'true');
+    tab.setAttribute('data-role-id', role.role_id);
+    tab.textContent = role.role;
+    tab.onclick = () => switchPermRole(role.role, tab);
+    tabsContainer.insertBefore(tab, customTab);
+  });
+}
+
+function showAddCustomRoleDialog() {
+  const name = prompt('请输入自定义角色名称：');
+  if (name && name.trim()) {
+    // 切换到自定义模式并设置名称
+    currentPermRole = name.trim();
+    currentPermRoleId = null; // 新角色
+    document.querySelectorAll('.perm-role-tab').forEach(t => t.classList.remove('active'));
+    
+    // 显示自定义输入框
+    const customNameDiv = document.getElementById('customRoleName');
+    customNameDiv.style.display = 'block';
+    document.getElementById('customRoleNameInput').value = name.trim();
+    
+    // 清空权限
+    clearPermCheckboxes();
+  }
 }
 
 function switchPermRole(role, el) {
@@ -1913,9 +2095,29 @@ function switchPermRole(role, el) {
 
   // 显示/隐藏自定义角色名称输入
   const customNameDiv = document.getElementById('customRoleName');
-  if (role === 'custom') {
+  const customInput = document.getElementById('customRoleNameInput');
+  
+  // 查找当前角色的 role_id
+  const roleData = Object.values(permRoleOriginalData).find((_, idx) => {
+    // 查找匹配的角色
+    return false; // 简化处理
+  });
+  
+  // 查找角色ID
+  currentPermRoleId = null;
+  if (role !== 'custom') {
+    const roleMap = {admin: 1, warehouse: 2, picker: 3, guest: 4};
+    currentPermRoleId = roleMap[role] || null;
+  }
+
+  // 检查是否是自定义角色
+  const isCustom = !['admin', 'warehouse', 'picker', 'guest'].includes(role);
+  if (isCustom || role === 'custom') {
     customNameDiv.style.display = 'block';
-    document.getElementById('customRoleNameInput').value = '';
+    if (isCustom) {
+      customInput.value = role;
+      currentPermRoleId = null; // 自定义角色用名称而非ID
+    }
   } else {
     customNameDiv.style.display = 'none';
   }
@@ -1934,6 +2136,21 @@ function switchPermRole(role, el) {
   permKeys.forEach(key => {
     const cb = document.getElementById('perm_' + key);
     if (cb) cb.checked = !!perms[key];
+  });
+}
+
+function clearPermCheckboxes() {
+  const permKeys = [
+    'material_list_view', 'material_list_checkbox', 'material_list_batch',
+    'material_list_sort', 'material_list_column', 'material_list_filter',
+    'material_add', 'material_edit', 'material_delete',
+    'stock_in', 'stock_out', 'stock_return',
+    'admin_logo', 'admin_fields', 'admin_templates', 'admin_thumbnails', 'admin_permissions',
+    'log_view', 'user_manage'
+  ];
+  permKeys.forEach(key => {
+    const cb = document.getElementById('perm_' + key);
+    if (cb) cb.checked = false;
   });
 }
 
@@ -1958,21 +2175,49 @@ async function savePermRole() {
   });
 
   let roleName = currentPermRole;
-  if (currentPermRole === 'custom') {
+  if (!['admin', 'warehouse', 'picker', 'guest'].includes(currentPermRole)) {
+    // 自定义角色
     roleName = document.getElementById('customRoleNameInput').value.trim();
     if (!roleName) return toast('请输入自定义角色名称', 'error');
   }
 
   const res = await api('/api/admin/permissions', {
     method: 'POST',
-    body: { role: roleName, permissions }
+    body: { role: roleName, permissions, is_new: currentPermRoleId === null }
   });
 
   if (res.success) {
     toast('保存成功');
     // 刷新列表
     loadRolePermissions();
+    // 如果是管理员，刷新页面时重新加载角色
+    loadRolesForSelect();
   } else {
     toast(res.error || '保存失败', 'error');
   }
+}
+
+// 加载角色列表供用户管理选择
+let rolesCache = [];
+
+async function loadRolesForSelect() {
+  try {
+    const res = await api('/api/admin/roles');
+    if (res && Array.isArray(res)) {
+      rolesCache = res;
+      updateRoleSelectOptions();
+    }
+  } catch (e) {
+    console.error('加载角色列表失败', e);
+  }
+}
+
+function updateRoleSelectOptions() {
+  const select = document.getElementById('newRole');
+  if (!select) return;
+  
+  // 保留第一个空白选项或创建
+  select.innerHTML = rolesCache.map(r => 
+    `<option value="${r.name}">${r.name}</option>`
+  ).join('');
 }
