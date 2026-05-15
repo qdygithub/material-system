@@ -42,6 +42,7 @@ def init_db():
         password TEXT NOT NULL,
         real_name TEXT NOT NULL DEFAULT '',
         role_id INTEGER REFERENCES roles(id),
+        avatar TEXT DEFAULT NULL,
         remark TEXT DEFAULT '',
         created_at TEXT DEFAULT (datetime('now','localtime')),
         updated_at TEXT DEFAULT (datetime('now','localtime'))
@@ -161,7 +162,12 @@ def init_db():
         updated_at TEXT DEFAULT (datetime('now','localtime'))
     )''')
 
-    # ========== 11. 索引创建 ==========
+    # ========== 11. 数据迁移与初始化（必须在创建索引之前） ==========
+    _migrate_and_initialize(c)
+
+    conn.commit()
+
+    # ========== 12. 索引创建（迁移后执行） ==========
     # materials 表索引
     c.execute('CREATE INDEX IF NOT EXISTS idx_materials_uuid ON materials(uuid_code)')
     c.execute('CREATE INDEX IF NOT EXISTS idx_materials_code ON materials(material_code)')
@@ -175,7 +181,7 @@ def init_db():
     # users 表索引
     c.execute('CREATE INDEX IF NOT EXISTS idx_users_role ON users(role_id)')
 
-    # ========== 12. 触发器创建 - 更新时间自动刷新 ==========
+    # ========== 13. 触发器创建 - 更新时间自动刷新 ==========
     trigger_sql = '''
     CREATE TRIGGER IF NOT EXISTS update_materials_ts 
     AFTER UPDATE ON materials
@@ -214,11 +220,6 @@ def init_db():
         c.execute(trigger_sql3)
     except sqlite3.OperationalError:
         pass
-
-    conn.commit()
-
-    # ========== 13. 数据迁移与初始化 ==========
-    _migrate_and_initialize(c)
 
     conn.commit()
     conn.close()
@@ -315,6 +316,16 @@ def _migrate_from_old_version(c):
             pass
         print("[DB] users 表迁移完成")
 
+    # ----- 添加 avatar 字段（如果不存在）-----
+    c.execute("PRAGMA table_info(users)")
+    user_cols = [row[1] for row in c.fetchall()]
+    if 'avatar' not in user_cols:
+        try:
+            c.execute("ALTER TABLE users ADD COLUMN avatar TEXT DEFAULT NULL")
+            print("[DB] users 表添加 avatar 字段完成")
+        except:
+            pass
+
     # ----- 迁移 materials 表 -----
     if 'stock_qty' in material_cols and 'stock' not in material_cols:
         print("[DB] 检测到旧版 materials 表，正在迁移...")
@@ -330,6 +341,10 @@ def _migrate_from_old_version(c):
         # 添加新字段
         try:
             c.execute("ALTER TABLE materials ADD COLUMN tenant_id TEXT DEFAULT 'default_tenant'")
+        except:
+            pass
+        try:
+            c.execute("ALTER TABLE materials ADD COLUMN uuid_code TEXT DEFAULT NULL")
         except:
             pass
         try:

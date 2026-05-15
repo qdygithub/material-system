@@ -194,13 +194,41 @@ function toast(msg, type='success') {
   setTimeout(() => el.className = 'toast', 2500);
 }
 
+let confirmCallback = null;
+function openConfirmModal(title, text, callback) {
+  confirmCallback = callback;
+  document.getElementById('confirmModalTitle').textContent = title;
+  document.getElementById('confirmModalText').textContent = text;
+  openModal('confirmModal');
+}
+function closeConfirmModal(confirmed) {
+  closeModal('confirmModal');
+  if (confirmCallback) {
+    confirmCallback(confirmed);
+    confirmCallback = null;
+  }
+}
+
 function api(url, opts={}) {
   return fetch(url, {
     headers: {'Content-Type':'application/json'},
     credentials: 'same-origin',
     ...opts,
     body: opts.body ? (typeof opts.body==='string' ? opts.body : JSON.stringify(opts.body)) : undefined
-  }).then(r => r.json());
+  }).then(async r => {
+    const text = await r.text();
+    try {
+      return JSON.parse(text);
+    } catch (e) {
+      // 非JSON响应（如401/500错误页面）
+      if (!r.ok) {
+        return { error: `请求失败 (${r.status})` };
+      }
+      return { error: '无效的响应格式' };
+    }
+  }).catch(err => {
+    return { error: '网络请求失败: ' + err.message };
+  });
 }
 
 function closeModal(id) {
@@ -369,7 +397,13 @@ async function checkLogin() {
     document.getElementById('loginPage').style.display = 'none';
     document.getElementById('appLayout').style.display = 'flex';
     document.getElementById('topUsername').textContent = res.username;
-    document.getElementById('topAvatar').textContent = res.username[0].toUpperCase();
+    // 顶部头像：支持自定义头像
+    const topAvatar = document.getElementById('topAvatar');
+    if (res.avatar) {
+      topAvatar.innerHTML = `<img src="${res.avatar}" style="width:32px;height:32px;border-radius:50%;object-fit:cover;">`;
+    } else {
+      topAvatar.textContent = res.username[0].toUpperCase();
+    }
     initRoleNav(res.role);
     loadBrandLogo();
     // 初始化路由系统
@@ -512,19 +546,24 @@ function getVisibleColumns() {
 }
 
 function canEdit() {
-  return currentUser && ['admin', 'warehouse'].includes(currentUser.role);
+  // V3.4: 使用权限系统
+  const perms = currentUser?.permissions || [];
+  return perms.includes('material_edit') || perms.includes('admin_config');
 }
 
 function canDelete() {
-  return currentUser && currentUser.role === 'admin';
+  const perms = currentUser?.permissions || [];
+  return perms.includes('material_delete') || perms.includes('admin_config');
 }
 
 function canBatch() {
-  return currentUser && ['admin', 'warehouse', 'picker'].includes(currentUser.role);
+  const perms = currentUser?.permissions || [];
+  return perms.includes('batch_operate') || perms.includes('admin_config');
 }
 
 function canCustomizeColumns() {
-  return currentUser && ['admin', 'warehouse', 'picker'].includes(currentUser.role);
+  const perms = currentUser?.permissions || [];
+  return perms.includes('material_view') || perms.includes('admin_config');
 }
 
 function renderListView(mats) {
@@ -541,9 +580,9 @@ function renderListView(mats) {
   const theadHtml = `<th style="width:36px;"><input type="checkbox" id="checkAll" onchange="toggleCheckAll(this)"></th>` + 
     cols.map(c => {
     if (c.key === 'seq') return `<th style="width:50px;">序号</th>`;
-    if (c.key === 'thumbnail') return `<th style="width:52px;">缩略图</th>`;
-    if (c.key === 'uuid') return `<th style="width:90px;">唯一ID</th>`;
-    if (c.key === 'stock_qty') return `<th style="width:70px;">数量</th>`;
+    if (c.key === 'thumb') return `<th style="width:52px;">缩略图</th>`;
+    if (c.key === 'uuid_code') return `<th style="width:90px;">唯一码</th>`;
+    if (c.key === 'stock') return `<th style="width:70px;">库存</th>`;
     if (c.key === 'unit_price' || c.key === 'freight') return `<th style="width:80px;">${c.label}</th>`;
     if (c.key === 'actions') return `<th style="width:220px;">操作</th>`;
     if (c.key === 'material_code') return `<th style="width:100px;">物料码</th>`;
@@ -559,13 +598,13 @@ function renderListView(mats) {
       <td><input type="checkbox" class="mat-check" value="${m.id}" ${checked ? 'checked' : ''} ${isGuest ? 'disabled' : ''} onchange="toggleSelect(${m.id}, this.checked)"></td>
       ${cols.map(c => {
         if (c.key === 'seq') return `<td>${seq}</td>`;
-        if (c.key === 'thumbnail') return `<td>${m.thumbnail ?
-          `<img class="thumb" src="/uploads/${m.thumbnail}" onclick="showThumb('${m.thumbnail}')" alt="缩略图">` :
+        if (c.key === 'thumb') return `<td>${m.thumb ?
+          `<img class="thumb" src="/uploads/${m.thumb}" onclick="showThumb('${m.thumb}')" alt="缩略图">` :
           `<div class="thumb-placeholder">📦</div>`}</td>`;
-        if (c.key === 'uuid') return `<td><code style="font-size:11px;">${m.uuid}</code></td>`;
+        if (c.key === 'uuid_code') return `<td><code style="font-size:11px;">${m.uuid_code || m.uuid || '-'}</code></td>`;
         if (c.key === 'material_code') return `<td>${m.material_code || '-'}</td>`;
         if (c.key === 'name') return `<td><strong>${m.name||'-'}</strong></td>`;
-        if (c.key === 'stock_qty') return `<td><span class="badge ${m.stock_qty<=0?'badge-danger':m.stock_qty<=5?'badge-warning':'badge-success'}">${m.stock_qty}</span></td>`;
+        if (c.key === 'stock') return `<td><span class="badge ${m.stock<=0?'badge-danger':m.stock<=5?'badge-warning':'badge-success'}">${m.stock}</span></td>`;
         if (c.key === 'unit_price') return `<td>${m.unit_price > 0 ? '¥' + m.unit_price.toFixed(2) : '-'}</td>`;
         if (c.key === 'freight') return `<td>${m.freight > 0 ? '¥' + m.freight.toFixed(2) : '-'}</td>`;
         if (c.key === 'actions') {
@@ -605,12 +644,12 @@ function renderGridView(mats) {
   }
   grid.innerHTML = mats.map(m => `
     <div class="grid-card" onclick="openEditModal(${m.id})">
-      ${m.thumbnail ?
-        `<img class="thumb-big" src="/uploads/${m.thumbnail}" alt="缩略图">` :
+      ${m.thumb ?
+        `<img class="thumb-big" src="/uploads/${m.thumb}" alt="缩略图">` :
         `<div class="thumb-big" style="display:flex;align-items:center;justify-content:center;font-size:40px;">📦</div>`}
       <div class="mat-name">${m.name}</div>
       <div class="mat-sub">${m.category || ''} ${m.spec || ''}</div>
-      <div class="mat-stock">库存：<span class="badge ${m.stock_qty<=5?'badge-danger':'badge-success'}">${m.stock_qty}</span></div>
+      <div class="mat-stock">库存：<span class="badge ${m.stock<=5?'badge-danger':'badge-success'}">${m.stock}</span></div>
     </div>`).join('');
 }
 
@@ -757,25 +796,26 @@ async function openEditModal(id) {
   currentMaterialId = id;
   document.getElementById('materialModalTitle').textContent = '编辑物料';
   document.getElementById('fmCategory').value = mat.category||'';
-  document.getElementById('fmCategory2').value = mat.category2||'';
-  document.getElementById('fmCategoryItem').value = mat.category_item||'';
+  document.getElementById('fmCategory2').value = mat.sub_category||mat.category2||'';
+  document.getElementById('fmCategoryItem').value = mat.item_name||mat.category_item||'';
   document.getElementById('fmName').value = mat.name||'';
   document.getElementById('fmSpec').value = mat.spec||'';
   document.getElementById('fmMaterialCode').value = mat.material_code||'';
   document.getElementById('fmMaterialCode').maxLength = 6;
-  document.getElementById('fmStockQty').value = mat.stock_qty||0;
+  document.getElementById('fmStockQty').value = mat.stock||mat.stock_qty||0;
   document.getElementById('fmUnitPrice').value = mat.unit_price||0;
   document.getElementById('fmFreight').value = mat.freight||0;
   document.getElementById('fmLocation').value = mat.location||'';
   document.getElementById('fmChannel').value = mat.channel||'';
   document.getElementById('fmPurchaseChain').value = mat.purchase_chain||'';
-  document.getElementById('fmNote').value = mat.note1||'';
+  document.getElementById('fmNote').value = mat.remark1||mat.note1||'';
   document.getElementById('fmPhone').value = mat.phone||'';
   
   // 加载缩略图预览
-  if (mat.thumbnail) {
+  const thumbPath = mat.thumb || mat.thumbnail;
+  if (thumbPath) {
     document.getElementById('thumbPreview').innerHTML = `
-      <img src="/uploads/${mat.thumbnail}" class="thumb-preview-img" onclick="showThumb('${mat.thumbnail}')">
+      <img src="/uploads/${thumbPath}" class="thumb-preview-img" onclick="showThumb('${thumbPath}')">
       <button class="thumb-remove" onclick="removeThumb()">×</button>
     `;
   } else {
@@ -818,18 +858,18 @@ async function saveMaterial() {
   
   const data = {
     category: category,
-    category2: category2,
-    category_item: document.getElementById('fmCategoryItem').value.trim(),
+    sub_category: category2,
+    item_name: document.getElementById('fmCategoryItem').value.trim(),
     name: name,
     spec: document.getElementById('fmSpec').value.trim(),
     material_code: materialCode,
-    stock_qty: parseInt(document.getElementById('fmStockQty').value) || 0,
+    stock: parseFloat(document.getElementById('fmStockQty').value) || 0,
     unit_price: parseFloat(document.getElementById('fmUnitPrice').value) || 0,
     freight: parseFloat(document.getElementById('fmFreight').value) || 0,
     location: document.getElementById('fmLocation').value.trim(),
     channel: document.getElementById('fmChannel').value.trim(),
     purchase_chain: document.getElementById('fmPurchaseChain').value.trim(),
-    note1: document.getElementById('fmNote').value.trim(),
+    remark1: document.getElementById('fmNote').value.trim(),
     phone: document.getElementById('fmPhone').value.trim(),
     purchase_links: JSON.stringify(getPurchaseLinks())
   };
@@ -915,12 +955,20 @@ async function confirmBatchEdit() {
   const updates = {};
   ['bmCategory','bmCategory2','bmCategoryItem','bmLocation','bmChannel','bmPurchaseChain','bmNote'].forEach(id => {
     const v = document.getElementById(id).value.trim();
-    if (v) updates[id.replace('bm', '').replace('bm', '')] = v;
+    if (v) {
+      const key = id.replace('bm', '');
+      const fieldMap = {
+        'Category2': 'sub_category',
+        'CategoryItem': 'item_name',
+        'Note': 'remark1'
+      };
+      updates[fieldMap[key] || key.toLowerCase()] = v;
+    }
   });
   const qty = document.getElementById('bmStockQty').value.trim();
   const price = document.getElementById('bmUnitPrice').value.trim();
   const freight = document.getElementById('bmFreight').value.trim();
-  if (qty) updates.stock_qty = parseInt(qty);
+  if (qty) updates.stock = parseFloat(qty);
   if (price) updates.unit_price = parseFloat(price);
   if (freight) updates.freight = parseFloat(freight);
   
@@ -1315,7 +1363,7 @@ async function openStockModal(id, op) {
   document.getElementById('stockModalTitle').textContent = labels[op];
   document.getElementById('stockConfirmBtn').textContent = labels[op];
   document.getElementById('stockMatName').value = `${mat.name} · ${mat.spec}`;
-  document.getElementById('stockCurrent').value = mat.stock_qty;
+  document.getElementById('stockCurrent').value = mat.stock || mat.stock_qty || 0;
   document.getElementById('stockQty').value = '';
   document.getElementById('stockRemark').value = '';
   openModal('stockModal');
@@ -1434,7 +1482,8 @@ function resetLogFilters() {
 async function loadProfile() {
   if (!currentUser) return;
 
-  const roleLabels = {admin:'管理员', warehouse:'库管', picker:'领料员', guest:'访客'};
+  // 后端返回的中文角色名
+  const roleLabels = {'管理员':'管理员', '库管':'库管', '领料员':'领料员', '访客':'访客'};
   document.getElementById('profileUsername').textContent = currentUser.username;
   document.getElementById('profileRealName').textContent = currentUser.real_name || '未设置';
   document.getElementById('profileRole').textContent = '角色：' + (roleLabels[currentUser.role] || currentUser.role);
@@ -1453,14 +1502,14 @@ async function loadProfile() {
   document.getElementById('profileNewPass').value = '';
   document.getElementById('profileConfirmPass').value = '';
 
-  // 仅管理员显示用户管理区域
+  // 仅管理员显示用户管理区域（使用中文角色名）
   const userManageEl = document.getElementById('profileUserManage');
   if (userManageEl) {
-    userManageEl.style.display = currentUser.role === 'admin' ? 'block' : 'none';
+    userManageEl.style.display = currentUser.role === '管理员' ? 'block' : 'none';
   }
 
   // 加载用户列表和角色列表（仅管理员）
-  if (currentUser.role === 'admin') {
+  if (currentUser.role === '管理员') {
     await Promise.all([
       loadProfileUsers(),
       loadRolesForSelect()  // 预加载角色列表供新增用户使用
@@ -1494,9 +1543,9 @@ function avatarFileSelected(input) {
     if (avatarCropper) avatarCropper.destroy();
     avatarCropper = new window.CropperCtor(img, {
       aspectRatio: 1,
-      viewMode: 1,
+      viewMode: 0,               // 无限制模式，允许自由缩放
       dragMode: 'move',
-      autoCropArea: 0.9,
+      autoCropArea: 0.8,         // 默认裁切区域80%
       restore: false,
       guides: true,
       center: true,
@@ -1504,6 +1553,15 @@ function avatarFileSelected(input) {
       cropBoxMovable: true,
       cropBoxResizable: true,
       toggleDragModeOnDblclick: false
+    });
+    
+    // 监听缩放事件，自定义限制缩放范围
+    img.addEventListener('zoom', function(e) {
+      const ratio = e.detail.ratio;
+      // 限制缩放范围：0.05 ~ 10
+      if (ratio < 0.05 || ratio > 10) {
+        e.preventDefault();
+      }
     });
   };
   reader.readAsDataURL(file);
@@ -1516,6 +1574,15 @@ function closeAvatarCrop() {
     avatarCropper = null;
   }
   document.getElementById('avatarFileInput').value = '';
+}
+
+// ============ 头像放大查看 ============
+function viewAvatarLarge() {
+  if (!currentUser || !currentUser.avatar) return;
+  
+  const img = document.getElementById('avatarLargeImage');
+  img.src = currentUser.avatar;
+  openModal('avatarLargeModal');
 }
 
 async function cropAndUploadAvatar() {
@@ -1695,7 +1762,7 @@ let frontendConfig = {
 
 async function loadFrontendConfig() {
   // 加载默认缩略图配置
-  const thumbs = await api('/api/admin/default-thumbnails');
+  const thumbs = await api('/api/admin/default-thumb');
   if (thumbs && !thumbs.error) {
     frontendConfig.defaultThumbnails = ['', '', ''];
     thumbs.forEach(item => {
@@ -1898,7 +1965,7 @@ let defaultThumbPreviews = {};
 let currentCropSlot = null;  // 当前裁切的默认缩略图槽位
 
 async function loadDefaultThumbnails() {
-  const res = await api('/api/admin/default-thumbnails');
+  const res = await api('/api/admin/default-thumb');
   if (!res || res.error) return;
 
   for (const item of res) {
@@ -2008,16 +2075,17 @@ async function uploadDefaultThumb(slot) {
 }
 
 async function resetDefaultThumbs() {
-  if (!confirm('确认恢复系统默认缩略图？')) return;
-  const res = await api('/api/admin/default-thumbnails/reset', { method: 'POST' });
-  if (res.success) {
-    toast('已恢复系统默认');
-    loadDefaultThumbnails();
-    // 重新加载前端默认缩略图配置
-    loadFrontendConfig();
-  } else {
-    toast(res.error || '操作失败', 'error');
-  }
+  openConfirmModal('确认恢复', '确认恢复系统默认缩略图？此操作将清除所有自定义缩略图。', async (confirmed) => {
+    if (!confirmed) return;
+    const res = await api('/api/admin/default-thumb/reset', { method: 'POST' });
+    if (res.success) {
+      toast('已恢复系统默认');
+      loadDefaultThumbnails();
+      loadFrontendConfig();
+    } else {
+      toast(res.error || '操作失败', 'error');
+    }
+  });
 }
 
 // ============ 角色权限管理 ============
@@ -2026,10 +2094,25 @@ let permRoleOriginalData = {};
 let currentPermRoleId = 1;
 
 async function loadRolePermissions() {
-  const res = await api('/api/admin/permissions');
-  if (!res || res.error) {
-    toast('加载权限失败: ' + (res?.error || '未知错误'), 'error');
+  // 获取所有角色列表
+  const rolesRes = await api('/api/roles');
+  if (!rolesRes || rolesRes.error) {
+    toast('加载角色列表失败: ' + (rolesRes?.error || '未知错误'), 'error');
     return;
+  }
+  
+  // 获取每个角色的权限
+  const allPerms = [];
+  for (const role of rolesRes) {
+    const permRes = await api(`/api/roles/${role.id}/permissions`);
+    if (permRes && !permRes.error) {
+      allPerms.push({
+        role: role.name,
+        role_id: role.id,
+        is_custom: !role.is_builtin,
+        permissions: permRes.permissions || {}
+      });
+    }
   }
 
   permRoleOriginalData = {};
@@ -2196,16 +2279,36 @@ async function savePermRole() {
     if (!roleName) return toast('请输入自定义角色名称', 'error');
   }
 
-  const res = await api('/api/admin/permissions', {
-    method: 'POST',
-    body: { role: roleName, permissions, is_new: currentPermRoleId === null }
+  // 确定角色ID和API路径
+  let roleId = currentPermRoleId;
+  let apiUrl, apiMethod;
+  
+  if (roleId === null) {
+    // 新建自定义角色
+    const createRes = await api('/api/roles', {
+      method: 'POST',
+      body: { name: roleName, permissions }
+    });
+    if (createRes.success) {
+      roleId = createRes.role_id;
+      toast('角色创建成功');
+    } else {
+      toast(createRes.error || '创建角色失败', 'error');
+      return;
+    }
+  }
+  
+  // 更新角色权限
+  const res = await api(`/api/roles/${roleId}/permissions`, {
+    method: 'PUT',
+    body: { permissions }
   });
 
   if (res.success) {
     toast('保存成功');
     // 刷新列表
     loadRolePermissions();
-    // 如果是管理员，刷新页面时重新加载角色
+    // 刷新角色列表
     loadRolesForSelect();
   } else {
     toast(res.error || '保存失败', 'error');
@@ -2217,7 +2320,7 @@ let rolesCache = [];
 
 async function loadRolesForSelect() {
   try {
-    const res = await api('/api/admin/roles');
+    const res = await api('/api/roles');
     if (res && Array.isArray(res)) {
       rolesCache = res;
       updateRoleSelectOptions();

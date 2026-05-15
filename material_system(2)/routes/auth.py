@@ -160,6 +160,39 @@ def get_me():
     if 'user_id' not in session:
         return jsonify({'logged_in': False})
 
+    # 从数据库获取完整用户信息（包含 avatar 和 created_at）
+    db = get_db()
+    
+    # 确保 avatar 字段存在（兼容性检查）
+    try:
+        user = db.execute(
+            "SELECT avatar, created_at FROM users WHERE id=?",
+            (session['user_id'],)
+        ).fetchone()
+    except Exception as e:
+        # 如果 avatar 字段不存在，添加它
+        if 'no such column: avatar' in str(e):
+            try:
+                db.execute("ALTER TABLE users ADD COLUMN avatar TEXT DEFAULT NULL")
+                db.commit()
+                user = db.execute(
+                    "SELECT avatar, created_at FROM users WHERE id=?",
+                    (session['user_id'],)
+                ).fetchone()
+            except:
+                user = None
+        else:
+            user = None
+    
+    avatar_url = None
+    created_at = None
+    if user:
+        if user['avatar']:
+            avatar_url = f'/api/uploads/{user["avatar"]}'
+        created_at = user['created_at']
+    
+    db.close()
+
     return jsonify({
         'logged_in': True,
         'user_id': session.get('user_id'),
@@ -167,7 +200,9 @@ def get_me():
         'real_name': session.get('real_name'),
         'role': session.get('role_name'),
         'role_id': session.get('role_id'),
-        'permissions': session.get('permissions', [])
+        'permissions': session.get('permissions', []),
+        'avatar': avatar_url,
+        'created_at': created_at
     })
 
 
@@ -259,6 +294,12 @@ def upload_avatar():
             save_path = os.path.join(Config.UPLOAD_DIR, filename)
             img.save(save_path, 'JPEG', quality=85)
 
+            # 保存文件名到数据库
+            db = get_db()
+            db.execute("UPDATE users SET avatar=? WHERE id=?", (filename, session['user_id']))
+            db.commit()
+            db.close()
+
             return jsonify({'success': True, 'avatar_url': f'/api/uploads/{filename}'})
         except Exception as e:
             return jsonify({'error': f'图片处理失败: {str(e)}'}), 500
@@ -278,6 +319,12 @@ def upload_avatar():
             save_path = os.path.join(Config.UPLOAD_DIR, filename)
             img.save(save_path, 'JPEG', quality=85)
 
+            # 保存文件名到数据库
+            db = get_db()
+            db.execute("UPDATE users SET avatar=? WHERE id=?", (filename, session['user_id']))
+            db.commit()
+            db.close()
+
             return jsonify({'success': True, 'avatar_url': f'/api/uploads/{filename}'})
         except Exception as e:
             return jsonify({'error': f'图片处理失败: {str(e)}'}), 500
@@ -294,6 +341,12 @@ def delete_avatar():
 
     if os.path.exists(save_path):
         os.remove(save_path)
+
+    # 清除数据库中的头像记录
+    db = get_db()
+    db.execute("UPDATE users SET avatar=NULL WHERE id=?", (session['user_id'],))
+    db.commit()
+    db.close()
 
     return jsonify({'success': True})
 

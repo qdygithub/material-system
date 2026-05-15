@@ -1,27 +1,38 @@
 # 数据库文件
 data/
 *.db
+*.db-journal
+*.db-wal
+*.db-shm
 *.sqlite
 *.sqlite3
 
 # 上传文件
 uploads/
 
-# Python 缓存
+# Python - compiled Python
 __pycache__/
+*.pyc
+*.pyo
+*.pyd
 *.py[cod]
 *$py.class
+.Python
 *.so
+*.egg
+*.egg-info/
+dist/
+build/
 
-# 虚拟环境
+# Virtual environments
 venv/
-.venv/
 env/
+.venv/
 .env
 
 # IDE 配置
-.vscode/
 .idea/
+.vscode/
 *.swp
 *.swo
 *~
@@ -31,11 +42,14 @@ env/
 
 # CodeBuddy 配置
 .codebuddy/
+.ai/
 
 # 临时文件
 *.tmp
 *.bak
 *.backup
+*.rar
+*.zip
 
 # macOS
 .DS_Store
@@ -45,7 +59,9 @@ Thumbs.db
 ehthumbs.db
 Desktop.ini
 
-# 其他
-*.egg-info/
-dist/
-build/
+# 上传文件格式
+*.jpg
+*.jpeg
+*.png
+*.gif
+*.pdf
