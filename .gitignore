@@ -42,7 +42,7 @@ env/
 
 # CodeBuddy 配置
 .codebuddy/
-.ai/
+/.ai/
 
 # 临时文件
 *.tmp
