@@ -165,24 +165,24 @@ let templateCategories = {};  // 存储分类数据用于联动
 let cropperInstance = null;   // 裁切器实例
 let cropTargetType = 'material';  // 裁切目标类型：material=物料缩略图，defaultThumb=默认缩略图
 
-// 默认列配置
+// 默认列配置 - V3.4 字段名称
 const DEFAULT_COLUMNS = [
-  { key: 'seq', label: '序号', show: true, order: 0 },
-  { key: 'uuid', label: '唯一ID', show: true, order: 1 },
-  { key: 'material_code', label: '物料码', show: true, order: 2 },
-  { key: 'thumbnail', label: '缩略图', show: true, order: 3 },
-  { key: 'name', label: '名称', show: true, order: 4 },
-  { key: 'spec', label: '规格', show: true, order: 5 },
-  { key: 'category', label: '分类', show: true, order: 6 },
-  { key: 'category2', label: '2级分类', show: true, order: 7 },
-  { key: 'category_item', label: '分类项目', show: true, order: 8 },
-  { key: 'stock_qty', label: '数量', show: true, order: 9 },
+  { key: 'uuid_code', label: '唯一码', show: true, order: 0 },
+  { key: 'material_code', label: '物料编码', show: true, order: 1 },
+  { key: 'thumb', label: '缩略图', show: true, order: 2 },
+  { key: 'name', label: '物料名称', show: true, order: 3 },
+  { key: 'spec', label: '规格型号', show: true, order: 4 },
+  { key: 'category', label: '一级分类', show: true, order: 5 },
+  { key: 'sub_category', label: '二级分类', show: true, order: 6 },
+  { key: 'item_name', label: '分类细项', show: true, order: 7 },
+  { key: 'stock', label: '库存', show: true, order: 8 },
+  { key: 'unit', label: '单位', show: true, order: 9 },
   { key: 'unit_price', label: '单价', show: true, order: 10 },
   { key: 'freight', label: '运费', show: true, order: 11 },
   { key: 'location', label: '库位', show: true, order: 12 },
-  { key: 'note1', label: '备注', show: true, order: 13 },
-  { key: 'channel', label: '渠道', show: true, order: 14 },
-  { key: 'purchase_chain', label: '采购链', show: true, order: 15 },
+  { key: 'remark1', label: '备注', show: true, order: 13 },
+  { key: 'channel', label: '采购渠道', show: true, order: 14 },
+  { key: 'phone', label: '供应商电话', show: true, order: 15 },
   { key: 'actions', label: '操作', show: true, order: 16, fixed: true }
 ];
 
@@ -385,7 +385,10 @@ async function checkLogin() {
 }
 
 function initRoleNav(role) {
-  document.getElementById('adminNav').style.display = role === 'admin' ? 'block' : 'none';
+  // V3.4: 使用权限系统控制菜单显示
+  const permissions = currentUser?.permissions || [];
+  const isAdmin = permissions.includes('admin_config');
+  document.getElementById('adminNav').style.display = isAdmin ? 'block' : 'none';
 }
 
 async function loadBrandLogo() {
@@ -460,24 +463,24 @@ function filterLowStock() {
   setTimeout(() => searchMaterials(), 100);
 }
 
-// ============ 物料列表 ============
+// ============ 物料列表 - V3.4 字段名称 ============
 function getFilters(lowStockOnly=false) {
   const p = {
-    uuid: document.getElementById('fUuid').value,
+    material_code: document.getElementById('fUuid').value, // 原 uuid 改为 material_code
     category: document.getElementById('fCategory').value,
-    category2: document.getElementById('fCategory2').value,
-    category_item: document.getElementById('fCategoryItem').value,
+    sub_category: document.getElementById('fCategory2').value, // category2 -> sub_category
+    item_name: document.getElementById('fCategoryItem').value, // category_item -> item_name
     name: document.getElementById('fName').value,
     spec: document.getElementById('fSpec').value,
     location: document.getElementById('fLocation').value,
     channel: document.getElementById('fChannel').value,
-    purchase_chain: document.getElementById('fPurchaseChain').value,
     sort: document.getElementById('sortSelect').value
   };
   const qs = Object.entries(p).filter(([,v])=>v).map(([k,v])=>`${k}=${encodeURIComponent(v)}`).join('&');
   return qs;
 }
 
+// V3.4: 物料列表 - stock_qty 改为 stock
 async function searchMaterials(lowStockOnly=false) {
   // 检查是否有低库存筛选参数
   const { params } = Router.getCurrent();
@@ -487,7 +490,8 @@ async function searchMaterials(lowStockOnly=false) {
   
   const qs = getFilters();
   const data = await api('/api/materials?' + qs);
-  allMaterials = lowStockOnly ? data.filter(m => m.stock_qty <= 5) : data;
+  // V3.4: 字段改为 stock (NUMERIC)
+  allMaterials = lowStockOnly ? data.filter(m => m.stock <= 5) : data;
   currentPage = 1;
   selectedIds.clear();
   renderMaterials();
@@ -1455,9 +1459,12 @@ async function loadProfile() {
     userManageEl.style.display = currentUser.role === 'admin' ? 'block' : 'none';
   }
 
-  // 加载用户列表（仅管理员）
+  // 加载用户列表和角色列表（仅管理员）
   if (currentUser.role === 'admin') {
-    await loadProfileUsers();
+    await Promise.all([
+      loadProfileUsers(),
+      loadRolesForSelect()  // 预加载角色列表供新增用户使用
+    ]);
   }
 }
 
@@ -1546,6 +1553,7 @@ async function cropAndUploadAvatar() {
   }
 }
 
+// V3.4: 修改密码 - 添加确认密码字段
 async function changePassword() {
   const oldPass = document.getElementById('profileOldPass').value;
   const newPass = document.getElementById('profileNewPass').value;
@@ -1562,8 +1570,8 @@ async function changePassword() {
   }
 
   const res = await api('/api/me/password', {
-    method: 'POST',
-    body: { old_password: oldPass, new_password: newPass }
+    method: 'PUT',
+    body: { old_password: oldPass, new_password: newPass, confirm_password: confirmPass }
   });
 
   if (res.success) {
@@ -1580,30 +1588,34 @@ async function changePassword() {
 }
 
 // ============ 用户管理（移入个人信息页） ============
+// V3.4: 使用 role_name 字段
 async function loadProfileUsers() {
   const users = await api('/api/users');
   const tbody = document.getElementById('profileUserTbody');
   if (!tbody) return;
   if (users.error) { tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;color:#999;">${users.error}</td></tr>`; return; }
-  const roleLabels = {admin:'管理员', warehouse:'库管', picker:'领料员', guest:'访客'};
-  tbody.innerHTML = users.map(u => `
-    <tr>
+  tbody.innerHTML = users.map(u => {
+    const roleName = u.role_name || '未知';
+    return `<tr>
       <td>${u.id}</td>
       <td>${u.username}</td>
       <td>${u.real_name || '-'}</td>
-      <td><span class="badge ${u.role==='admin'?'badge-danger':u.role==='warehouse'?'badge-success':u.role==='picker'?'badge-info':'badge-warning'}">${roleLabels[u.role]||u.role}</span></td>
+      <td><span class="badge badge-primary">${roleName}</span></td>
       <td style="font-size:12px;color:#999;">${(u.created_at||'').slice(0,10)}</td>
       <td>${u.username!=='admin'?`<button class="btn btn-danger btn-sm" onclick="deleteUser(${u.id})">删除</button>`:''}</td>
-    </tr>`).join('');
+    </tr>`;
+  }).join('');
 }
 
+// V3.4: 用户管理 - 使用 role_id 和 confirm_password
 function openAddUserModal() { 
   // 清空表单
   document.getElementById('newUsername').value = '';
   document.getElementById('newRealName').value = '';
   document.getElementById('newPassword').value = '';
   document.getElementById('newPasswordConfirm').value = '';
-  document.getElementById('newRole').value = 'warehouse';
+  // 动态加载角色列表（包括自定义角色）
+  loadRolesForSelect();
   openModal('addUserModal'); 
 }
 
@@ -1612,18 +1624,21 @@ async function createUser() {
   const realName = document.getElementById('newRealName').value.trim();
   const password = document.getElementById('newPassword').value;
   const passwordConfirm = document.getElementById('newPasswordConfirm').value;
-  const role = document.getElementById('newRole').value;
+  const roleId = parseInt(document.getElementById('newRole').value);
   
   // 验证
   if (!username) return toast('用户名不能为空', 'error');
+  if (!realName) return toast('真实姓名不能为空', 'error');
   if (password.length < 6) return toast('密码至少6位字符', 'error');
   if (password !== passwordConfirm) return toast('两次输入的密码不一致', 'error');
+  if (!roleId) return toast('请选择角色', 'error');
   
   const res = await api('/api/users', {method:'POST', body:{
     username: username,
     real_name: realName,
     password: password,
-    role: role
+    confirm_password: passwordConfirm,
+    role_id: roleId
   }});
   if (res.success) { 
     toast('用户创建成功'); 
@@ -2216,8 +2231,16 @@ function updateRoleSelectOptions() {
   const select = document.getElementById('newRole');
   if (!select) return;
   
-  // 保留第一个空白选项或创建
+  // 角色名称中文映射
+  const roleLabels = {
+    'admin': '管理员',
+    'warehouse': '库管',
+    'picker': '领料员',
+    'guest': '访客'
+  };
+  
+  // 动态加载角色列表（包括自定义角色）
   select.innerHTML = rolesCache.map(r => 
-    `<option value="${r.name}">${r.name}</option>`
+    `<option value="${r.name}">${roleLabels[r.name] || r.name}${r.is_builtin ? '' : ' ⭐'}</option>`
   ).join('');
 }
