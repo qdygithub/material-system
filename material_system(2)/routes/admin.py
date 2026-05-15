@@ -263,7 +263,7 @@ def get_default_thumbnails():
     return jsonify(result)
 
 
-@admin_bp.route('/default-thumb/<int:slot>', methods=['POST'])
+@admin_bp.route('/default-thumbnails/<int:slot>', methods=['POST'])
 @require_admin
 def upload_default_thumbnail(slot):
     """上传默认缩略图"""
